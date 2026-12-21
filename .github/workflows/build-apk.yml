@@ -21,8 +21,6 @@ jobs:
           channel: stable
           cache: true
 
-      # 저장소에는 lib/main.dart와 pubspec.yaml만 있으면 됩니다.
-      # android 폴더는 여기서 자동으로 생성합니다.
       - name: Create Android project
         run: |
           cp lib/main.dart /tmp/main.dart
@@ -36,6 +34,21 @@ jobs:
           f=$(ls android/app/build.gradle.kts android/app/build.gradle 2>/dev/null | head -1)
           sed -i -E 's/minSdk(Version)? *=? *flutter\.minSdkVersion/minSdk = 23/' "$f"
           grep -n "minSdk" "$f"
+
+      - name: Disable R8 minify (ML Kit missing classes)
+        run: |
+          cat >> android/app/build.gradle.kts <<'EOF'
+
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
+          }
+          EOF
+          tail -12 android/app/build.gradle.kts
 
       - run: flutter pub get
 
