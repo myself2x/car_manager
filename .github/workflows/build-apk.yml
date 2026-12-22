@@ -28,31 +28,56 @@ jobs:
           flutter create --platforms=android --project-name car_app --org com.example .
           cp /tmp/main.dart lib/main.dart
           cp /tmp/pubspec.yaml pubspec.yaml
+          rm -rf test
 
-      - name: Set minSdk 23 (ML Kit)
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
-          f=$(ls android/app/build.gradle.kts android/app/build.gradle 2>/dev/null | head -1)
-          sed -i -E 's/minSdk(Version)? *=? *flutter\.minSdkVersion/minSdk = 23/' "$f"
-          grep -n "minSdk" "$f"
+          test -n "$KEYSTORE_B64" || { echo "KEYSTORE_B64 secret is missing"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > android/app/car.jks
 
-      - name: Disable R8 minify (ML Kit missing classes)
+      - name: Android settings
         run: |
-          cat >> android/app/build.gradle.kts <<'EOF'
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="스마트 차량 관리"/' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <application#' $M
+          sed -i 's#</application>#    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>\n        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n            </intent-filter>\n        </receiver>\n    </application>#' $M
+          sed -i -E 's/minSdk *= *flutter\.minSdkVersion/minSdk = 23/' android/app/build.gradle.kts
+          cat >> android/app/build.gradle.kts <<'GRADLE'
 
           android {
+              compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+              }
+              signingConfigs {
+                  create("fixed") {
+                      storeFile = file("car.jks")
+                      storePassword = System.getenv("KEY_PASS")
+                      keyAlias = "car"
+                      keyPassword = System.getenv("KEY_PASS")
+                  }
+              }
               buildTypes {
                   getByName("release") {
+                      signingConfig = signingConfigs.getByName("fixed")
                       isMinifyEnabled = false
                       isShrinkResources = false
                   }
               }
           }
-          EOF
-          tail -12 android/app/build.gradle.kts
+
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+          }
+          GRADLE
 
       - run: flutter pub get
 
-      - run: flutter build apk --release --no-shrink
+      - name: Build
+        env:
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: flutter build apk --release --no-shrink
 
       - uses: actions/upload-artifact@v4
         with:
