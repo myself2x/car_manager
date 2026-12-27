@@ -409,7 +409,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         text('${s['name']}', 12.5, weight: FontWeight.w800)),
                 const SizedBox(width: 6),
                 if ('${s['phone']}'.isEmpty)
-                  pill('번호 넣기', () => open(ShopForm(row: s)), icon: Icons.add)
+                  pill('번호 넣기', () => open(ShopForm(row: s, find: true)),
+                      icon: Icons.add)
                 else
                   pill('전화', () => dial(context, '${s['phone']}'),
                       icon: Icons.call),
@@ -476,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     pill(
                         '${shop['phone']}'.isEmpty ? '번호 넣기' : '전화',
                         () => '${shop['phone']}'.isEmpty
-                            ? open(ShopForm(row: shop))
+                            ? open(ShopForm(row: shop, find: true))
                             : dial(context, '${shop['phone']}'),
                         icon: Icons.call),
                     const SizedBox(width: 6),

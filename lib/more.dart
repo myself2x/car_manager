@@ -263,8 +263,8 @@ class _ShopsScreenState extends State<ShopsScreen> {
     if (mounted) setState(() => shops = list);
   }
 
-  Future<void> open(Map<String, dynamic>? row) async {
-    await push(context, ShopForm(row: row));
+  Future<void> open(Map<String, dynamic>? row, {bool find = false}) async {
+    await push(context, ShopForm(row: row, find: find));
     await load();
   }
 
@@ -295,7 +295,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                       pair(
                           FilledButton(
                               onPressed: () => '${s['phone']}'.isEmpty
-                                  ? open(s)
+                                  ? open(s, find: true)
                                   : dial(context, '${s['phone']}'),
                               child: Text('${s['phone']}'.isEmpty
                                   ? '번호 넣기'
@@ -318,7 +318,10 @@ class _ShopsScreenState extends State<ShopsScreen> {
 }
 
 class ShopForm extends StatefulWidget {
-  const ShopForm({super.key, this.row, this.shared});
+  const ShopForm({super.key, this.row, this.shared, this.find = false});
+
+  /// 열자마자 지도에서 이 정비소를 검색합니다. ('번호 넣기')
+  final bool find;
   final Map<String, dynamic>? row;
   final String? shared;
   @override
@@ -338,6 +341,9 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.shared != null) fill(widget.shared!);
+    if (widget.find && !kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => findPhone());
+    }
   }
 
   @override
