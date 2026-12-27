@@ -543,10 +543,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
         ),
-        TextButton(
-            onPressed: () => open(const CarsScreen()),
-            child: const Text('차 관리',
-                style: TextStyle(fontWeight: FontWeight.w800))),
         ]),
       ]);
 

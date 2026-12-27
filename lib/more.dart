@@ -664,7 +664,7 @@ class _InsuranceFormState extends State<InsuranceForm> {
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  static const usage = '1. 차 관리: 별명, 차 모양·색, 브랜드·모델, 연료 종류를 정합니다.\n\n'
+  static const usage = '1. 설정 > 차량 추가·관리: 별명, 차 모양·색, 브랜드·모델, 연료 종류를 정합니다.\n\n'
       '2. 첫 화면 위쪽에서 차를 고릅니다.\n\n'
       '3. 정비 기록: 영수증을 찍거나 직접 입력합니다.\n\n'
       '4. 주유 기록: 영수증이나 주유기 화면을 찍고 주행거리는 직접 넣습니다.\n\n'
@@ -740,6 +740,8 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('설정')),
         body: ListView(padding: const EdgeInsets.all(14), children: [
+          item(Icons.directions_car, '차량 추가·관리',
+              () => push(context, const CarsScreen())),
           item(Icons.menu_book, '사용방법', () => text(context, '사용방법', usage)),
           item(Icons.help_outline, '자주 묻는 문제',
               () => text(context, '자주 묻는 문제', faq)),
