@@ -504,7 +504,24 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget header() => Row(children: [
+  Widget header() => Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          const SizedBox(width: 4),
+          Expanded(
+              child: text('스마트 차량 관리', 19, weight: FontWeight.w900)),
+        IconButton(
+            tooltip: '알림',
+            onPressed: () => open(const AlertsScreen()),
+            icon: Badge(
+                isLabelVisible: alerts > 0,
+                label: Text('$alerts'),
+                child: const Icon(Icons.notifications_none, color: ink))),
+        IconButton(
+            tooltip: '설정',
+            onPressed: () => open(const SettingsScreen()),
+            icon: const Icon(Icons.settings_outlined, color: ink)),
+        ]),
+        Row(children: [
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -527,17 +544,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => open(const CarsScreen()),
             child: const Text('차 관리',
                 style: TextStyle(fontWeight: FontWeight.w800))),
-        IconButton(
-            tooltip: '알림',
-            onPressed: () => open(const AlertsScreen()),
-            icon: Badge(
-                isLabelVisible: alerts > 0,
-                label: Text('$alerts'),
-                child: const Icon(Icons.notifications_none, color: ink))),
-        IconButton(
-            tooltip: '설정',
-            onPressed: () => open(const SettingsScreen()),
-            icon: const Icon(Icons.settings_outlined, color: ink)),
+        ]),
       ]);
 
   @override
