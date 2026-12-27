@@ -32,6 +32,16 @@ Future<void> openMap(BuildContext c, Map<String, dynamic> shop) async {
   if (!ok && c.mounted) toast(c, '지도를 열지 못했습니다.');
 }
 
+/// 지도에서 주변 정비소 검색 (API 키·위치 권한 없이)
+Future<void> openNearbyShops(BuildContext c) async {
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.https('map.naver.com', '/p/search/자동차 정비소'),
+        mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!ok && c.mounted) toast(c, '지도를 열지 못했습니다.');
+}
+
 /// 곧 챙겨야 할 것: 소모품 교체와 보험 만료
 Future<List<Map<String, String>>> upcomingAlerts() async {
   final result = <Map<String, String>>[];
@@ -506,6 +516,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(children: [
                   Expanded(
                       child: text('정비소 안내', 11, weight: FontWeight.w800)),
+                  if (shop != null)
+                    InkWell(
+                      onTap: () => openNearbyShops(context),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: text('주변 찾기', 11,
+                            color: accent, weight: FontWeight.w800),
+                      ),
+                    ),
                   text('더보기 ›', 11, color: muted),
                 ]),
                 text(shop == null ? '자주 가는 정비소를 등록해 주세요' : '${shop['name']}',
@@ -516,9 +535,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: muted),
                 const SizedBox(height: 4),
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  if (shop == null)
-                    pill('등록하기', () => open(const ShopForm()), icon: Icons.add)
-                  else ...[
+                  if (shop == null) ...[
+                    pill('주변 찾기', () => openNearbyShops(context),
+                        icon: Icons.search),
+                    const SizedBox(width: 6),
+                    pill('등록하기', () => open(const ShopForm()), icon: Icons.add),
+                  ] else ...[
                     pill('전화', callShop, icon: Icons.call),
                     const SizedBox(width: 6),
                     pill('찾아가기 ›', () => openMap(context, shop),

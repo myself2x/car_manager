@@ -302,6 +302,11 @@ class _ShopsScreenState extends State<ShopsScreen> {
             ),
           OutlinedButton(
               onPressed: () => open(null), child: const Text('+ 정비소 추가')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+              onPressed: () => openNearbyShops(context),
+              icon: const Icon(Icons.search),
+              label: const Text('주변 정비소 찾기 (지도)')),
         ]),
       );
 }
