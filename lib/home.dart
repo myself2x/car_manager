@@ -197,50 +197,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void callShop() {
-    if (shops.length == 1) {
-      if ('${shops.first['phone']}'.isEmpty) {
-        open(ShopForm(row: shops.first));
-      } else {
-        dial(context, '${shops.first['phone']}');
-      }
-      return;
-    }
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('어느 정비소에 전화할까요?',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-            ),
-            for (final s in shops)
-              ListTile(
-                title: Text('${s['name']}'),
-                subtitle: Text('${s['phone']}'),
-                trailing: FilledButton(
-                    onPressed: () {
-                      Navigator.pop(c);
-                      if ('${s['phone']}'.isEmpty) {
-                        open(ShopForm(row: s));
-                      } else {
-                        dial(context, '${s['phone']}');
-                      }
-                    },
-                    child: Text(
-                        '${s['phone']}'.isEmpty ? '번호 넣기' : '전화 걸기')),
-              ),
-            TextButton(
-                onPressed: () => Navigator.pop(c), child: const Text('취소')),
-          ]),
-        ),
-      ),
-    );
-  }
-
   // ------------------------------------------------------------ 조각
   Widget text(String t, double size,
           {Color color = ink, FontWeight weight = FontWeight.w500}) =>
@@ -427,7 +383,50 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// 첫 화면에 보이기를 켠 곳이 둘 이상이면 한 줄씩 모두 보여 줍니다.
+  Widget shopList(List<Map<String, dynamic>> list) => Panel(
+        onTap: () => open(const ShopsScreen()),
+        padding: const EdgeInsets.all(8),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: text('정비소 안내', 11, weight: FontWeight.w800)),
+            InkWell(
+              onTap: () => openNearbyShops(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: text('주변 찾기', 11,
+                    color: accent, weight: FontWeight.w800),
+              ),
+            ),
+            text('더보기 ›', 11, color: muted),
+          ]),
+          for (final s in list)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Row(children: [
+                Expanded(
+                    child:
+                        text('${s['name']}', 12.5, weight: FontWeight.w800)),
+                const SizedBox(width: 6),
+                if ('${s['phone']}'.isEmpty)
+                  pill('번호 넣기', () => open(ShopForm(row: s)), icon: Icons.add)
+                else
+                  pill('전화', () => dial(context, '${s['phone']}'),
+                      icon: Icons.call),
+                const SizedBox(width: 6),
+                pill('찾아가기', () => openMap(context, s),
+                    icon: Icons.location_on),
+              ]),
+            ),
+        ]),
+      );
+
   Widget shopCard() {
+    final shown = [
+      for (final s in shops)
+        if (s['main'] == 1) s
+    ];
+    if (shown.length > 1) return shopList(shown);
     final shop = shops.isEmpty ? null : shops.first;
     final address = '${shop?['address'] ?? ''}';
     return Panel(
@@ -474,7 +473,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 6),
                     pill('등록하기', () => open(const ShopForm()), icon: Icons.add),
                   ] else ...[
-                    pill('전화', callShop, icon: Icons.call),
+                    pill(
+                        '${shop['phone']}'.isEmpty ? '번호 넣기' : '전화',
+                        () => '${shop['phone']}'.isEmpty
+                            ? open(ShopForm(row: shop))
+                            : dial(context, '${shop['phone']}'),
+                        icon: Icons.call),
                     const SizedBox(width: 6),
                     pill('찾아가기 ›', () => openMap(context, shop),
                         icon: Icons.location_on),

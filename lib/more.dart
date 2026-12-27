@@ -280,7 +280,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('${s['name']}${s['main'] == 1 ? '  ★ 자주 가는 곳' : ''}',
+                      Text('${s['name']}${s['main'] == 1 ? '  ★ 첫 화면' : ''}',
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w800)),
                       Text('${s['phone']}'),
@@ -399,9 +399,6 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
       toast(context, '정비소 이름을 입력해 주세요.');
       return;
     }
-    if (main) {
-      await (await Db.db).update('shops', {'main': 0});
-    }
     await Db.save(
         'shops',
         {
@@ -443,8 +440,8 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
             controller: memo, maxLines: 2, decoration: field('비고 (선택)')),
         SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('자주 가는 곳'),
-            subtitle: const Text('첫 화면에 보여 줍니다.'),
+            title: const Text('첫 화면에 보이기'),
+            subtitle: const Text('여러 곳을 켤 수 있어요.'),
             value: main,
             onChanged: (v) => setState(() => main = v)),
         if (widget.row != null)
