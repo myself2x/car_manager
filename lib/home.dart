@@ -512,14 +512,13 @@ class _HomeScreenState extends State<HomeScreen> {
               for (var i = 0; i < cars.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${cars[i]['name']}'),
-                    selected: i == index,
-                    onSelected: (_) {
-                      index = i;
-                      load();
-                    },
-                  ),
+                  // 아이폰 웹에서 ChoiceChip 글자가 잘려 직접 그립니다.
+                  child: pill('${cars[i]['name']}', () {
+                    index = i;
+                    load();
+                  },
+                      back: i == index ? const Color(0xFFDCE6FF) : Colors.white,
+                      icon: i == index ? Icons.check : null),
                 ),
             ]),
           ),
