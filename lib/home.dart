@@ -346,42 +346,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget nextCard(Map<String, dynamic> car) {
-    final part = nextPart;
-    var sub = '교체한 날을 알려 주면 계산해요';
-    if (part != null) {
-      final due = part.due!;
-      final month = '${due.year}.${'${due.month}'.padLeft(2, '0')}';
-      if (due.isBefore(DateTime.now())) {
-        sub = '교체 시기가 지났어요';
-      } else if (part.remainKm != null && part.remainKm! > 0) {
-        sub = '약 ${comma.format(part.remainKm)} km 후 ( $month 예정 )';
-      } else {
-        sub = '$month 예정';
-      }
-    }
-    return Panel(
-      color: _soft,
-      onTap: () => open(PartsScreen(car: car)),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      child: Row(children: [
-        circle(Icons.calendar_month, accent, const Color(0xFFDCE6FF)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                text('다음 정비 예정', 11, color: muted),
-                text(part == null ? '아직 예정 없음' : '${part.name} 교체', 13.5,
-                    weight: FontWeight.w800),
-                text(sub, 10.5, color: muted),
-              ]),
-        ),
-        pill('상세보기 ›', () => open(PartsScreen(car: car))),
-      ]),
-    );
-  }
-
   Widget recentCard(Map<String, dynamic> car) {
     final work = lastWork;
     return Panel(
@@ -642,8 +606,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         header(),
                         gap,
                         carCard(car),
-                        gap,
-                        nextCard(car),
                         gap,
                         recentCard(car),
                         gap,
