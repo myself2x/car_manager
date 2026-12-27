@@ -336,12 +336,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// 화면이 길면 남는 높이를 여백 대신 메뉴 버튼 크기에 줍니다.
+  double tilePad = 6;
+
   Widget menu(String label, String sub, IconData icon, Color color, Color tint,
           VoidCallback onTap) =>
       Expanded(
         child: Panel(
           onTap: onTap,
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          padding: EdgeInsets.symmetric(horizontal: 9, vertical: tilePad),
           child: Row(children: [
             circle(icon, color, tint),
             const SizedBox(width: 7),
@@ -554,7 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final car = cars[index];
     final ev = isEv(car);
-    const gap = SizedBox(height: 6);
+    const gap = SizedBox(height: 8);
     return Scaffold(
       body: SafeArea(
         // 폭 360 기준으로 그린 뒤 화면에 맞춰 줄이거나 늘려 스크롤이 없게 합니다.
@@ -564,10 +567,11 @@ class _HomeScreenState extends State<HomeScreen> {
           child: LayoutBuilder(builder: (context, size) {
             final height = math.max(
                 600.0, size.maxHeight * 360 / math.max(size.maxWidth, 1));
+            tilePad = 6 + (height - 600).clamp(0, 180) * 0.18;
             return FittedBox(
               fit: BoxFit.contain,
               alignment: Alignment.topCenter,
-              // 남는 높이는 칸 사이에 나눕니다. 내용이 더 크면 전체가 줄어듭니다.
+              // 내용이 화면보다 크면 전체가 줄어듭니다.
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                     minWidth: 360, maxWidth: 360, minHeight: height),
@@ -575,10 +579,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.fromLTRB(10, 22, 10, 6),
                   child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // 남는 높이가 상단과 차 카드 사이를 벌리지 않게 한 묶음으로 둡니다.
+                        // 상단과 차 카드는 한 묶음입니다.
                         Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
@@ -599,7 +602,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               accent, _soft,
                               () => open(HistoryScreen(car: car))),
                         ]),
-                        const SizedBox(height: 6),
+                        gap,
                         Row(children: [
                           menu('경고등 확인', '계기판 촬영', Icons.warning_amber_rounded,
                               amber, const Color(0xFFFFF0DC),
