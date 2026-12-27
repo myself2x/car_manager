@@ -23,10 +23,11 @@ jobs:
 
       - name: Create Android project
         run: |
-          cp lib/main.dart /tmp/main.dart
+          cp -r lib /tmp/lib
           cp pubspec.yaml /tmp/pubspec.yaml
           flutter create --platforms=android --project-name car_app --org com.example .
-          cp /tmp/main.dart lib/main.dart
+          rm -rf lib
+          cp -r /tmp/lib lib
           cp /tmp/pubspec.yaml pubspec.yaml
           rm -rf test
 
@@ -41,7 +42,7 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's/android:label="[^"]*"/android:label="스마트 차량 관리"/' $M
-          sed -i 's#<application#<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <queries><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>\n    <application#' $M
           sed -i 's#</application>#    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>\n        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n            </intent-filter>\n        </receiver>\n    </application>#' $M
           sed -i -E 's/minSdk *= *flutter\.minSdkVersion/minSdk = 23/' android/app/build.gradle.kts
           cat >> android/app/build.gradle.kts <<'GRADLE'

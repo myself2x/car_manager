@@ -1,0 +1,54 @@
+name: Build iPhone web app
+
+# 저장소 Settings → Pages → Source 를 "GitHub Actions" 로 바꾼 뒤 동작합니다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create web project
+        run: |
+          cp -r lib /tmp/lib
+          cp pubspec.yaml /tmp/pubspec.yaml
+          flutter create --platforms=web --project-name car_app .
+          rm -rf lib test
+          cp -r /tmp/lib lib
+          cp /tmp/pubspec.yaml pubspec.yaml
+          sed -i 's#<title>.*</title>#<title>스마트 차량 관리</title>#' web/index.html
+          sed -i -E 's#(apple-mobile-web-app-title" content=")[^"]*#\1차량 관리#' web/index.html
+          sed -i -E 's#"(name|short_name)": "[^"]*"#"\1": "차량 관리"#' web/manifest.json
+
+      - run: flutter pub get
+      - run: flutter pub add sqflite_common_ffi_web
+      - run: dart run sqflite_common_ffi_web:setup
+      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
