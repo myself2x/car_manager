@@ -23,7 +23,7 @@ Future<void> main() async {
     } catch (_) {}
   }
   runApp(MaterialApp(
-    title: '스마트 차량 관리',
+    title: '내차수첩',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,

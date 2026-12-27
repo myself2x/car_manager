@@ -37,9 +37,9 @@ jobs:
           rm -rf lib test
           cp -r /tmp/lib lib
           cp /tmp/pubspec.yaml pubspec.yaml
-          sed -i 's#<title>.*</title>#<title>스마트 차량 관리</title>#' web/index.html
-          sed -i -E 's#(apple-mobile-web-app-title" content=")[^"]*#\1차량 관리#' web/index.html
-          sed -i -E 's#"(name|short_name)": "[^"]*"#"\1": "차량 관리"#' web/manifest.json
+          sed -i 's#<title>.*</title>#<title>내차수첩</title>#' web/index.html
+          sed -i -E 's#(apple-mobile-web-app-title" content=")[^"]*#\1내차수첩#' web/index.html
+          sed -i -E 's#"(name|short_name)": "[^"]*"#"\1": "내차수첩"#' web/manifest.json
 
       - run: flutter pub get
       - run: flutter pub add sqflite_common_ffi_web

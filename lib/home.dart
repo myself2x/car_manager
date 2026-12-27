@@ -508,7 +508,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           const SizedBox(width: 4),
           Expanded(
-              child: text('스마트 차량 관리', 19, weight: FontWeight.w900)),
+              child: text('내차수첩', 19, weight: FontWeight.w900)),
         IconButton(
             tooltip: '알림',
             onPressed: () => open(const AlertsScreen()),
@@ -572,15 +572,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 constraints: BoxConstraints(
                     minWidth: 360, maxWidth: 360, minHeight: height),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+                  padding: const EdgeInsets.fromLTRB(10, 22, 10, 6),
                   child: Column(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        header(),
-                        gap,
-                        carCard(car),
+                        // 남는 높이가 상단과 차 카드 사이를 벌리지 않게 한 묶음으로 둡니다.
+                        Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [header(), gap, carCard(car)]),
                         gap,
                         Row(children: [
                           menu(

@@ -751,7 +751,7 @@ class SettingsScreen extends StatelessWidget {
               Icons.info_outline,
               '앱 정보',
               () => text(
-                  context, '앱 정보', '스마트 차량 관리\n버전 $appVersion\n제작 SHAMA')),
+                  context, '앱 정보', '내차수첩\n버전 $appVersion\n제작 SHAMA')),
         ]),
       );
 }
