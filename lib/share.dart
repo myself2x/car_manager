@@ -11,7 +11,13 @@ Map<String, String> parseSharedPlace(String raw) {
         .split('\n'))
       if (line.trim().length > 1) line.trim()
   ];
+  // 지도에서 그 장소 페이지를 바로 여는 링크
+  final url = RegExp(r'https://(naver\.me|[a-z.]*map\.naver\.com|m\.place\.naver\.com|kko\.to|place\.map\.kakao\.com)/\S+')
+          .firstMatch(raw)
+          ?.group(0) ??
+      '';
   return {
+    'url': url,
     'name': lines.isEmpty ? '' : lines.first,
     'address': lines.length > 1 ? lines[1] : '',
     'phone': phone,

@@ -11,6 +11,7 @@ import 'data.dart';
 import 'more.dart';
 import 'photo.dart';
 import 'records.dart';
+import 'share.dart';
 
 const _green = Color(0xFF0F8A55);
 const _teal = Color(0xFF0B8C8C);
@@ -25,10 +26,15 @@ String _dot(Object? date) {
 
 Future<void> openMap(BuildContext c, Map<String, dynamic> shop) async {
   final address = '${shop['address'] ?? ''}'.trim();
+  final url = '${shop['url'] ?? ''}';
   final query = address.isEmpty ? '${shop['name']}' : address;
   var ok = false;
   try {
-    ok = await launchUrl(Uri.https('map.naver.com', '/p/search/$query'),
+    // 공유로 등록한 곳은 그 장소 페이지로 바로 갑니다.
+    ok = await launchUrl(
+        url.isEmpty
+            ? Uri.https('map.naver.com', '/p/search/$query')
+            : Uri.parse(url),
         mode: LaunchMode.externalApplication);
   } catch (_) {}
   if (!ok && c.mounted) toast(c, '지도를 열지 못했습니다.');
@@ -110,7 +116,14 @@ class _HomeScreenState extends State<HomeScreen> {
       text = await share.invokeMethod<String>('take');
     } catch (_) {}
     if (text == null || !mounted) return;
-    await open(ShopForm(shared: text));
+    // 이미 등록한 곳을 다시 공유하면 새로 만들지 않고 그곳을 엽니다.
+    final name = parseSharedPlace(text)['name'];
+    final same = [
+      for (final s in await Db.list('shops', order: 'id'))
+        if (s['name'] == name) s
+    ];
+    if (!mounted) return;
+    await open(ShopForm(row: same.isEmpty ? null : same.first, shared: text));
   }
 
   Future<void> load() async {

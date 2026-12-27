@@ -335,6 +335,7 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
   late final address =
       TextEditingController(text: widget.row?['address'] ?? '');
   late bool main = widget.row?['main'] == 1;
+  late String url = '${widget.row?['url'] ?? ''}';
 
   @override
   void initState() {
@@ -373,7 +374,8 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
 
   Future<void> findPhone() async {
     final query = '${name.text} ${address.text}'.trim();
-    await openMap(context, {'name': query.isEmpty ? '자동차 정비소' : query});
+    await openMap(context,
+        {'url': url, 'name': query.isEmpty ? '자동차 정비소' : query});
   }
 
   void fill(String raw) {
@@ -384,6 +386,7 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
       return;
     }
     final place = parseSharedPlace(text);
+    if (place['url']!.isNotEmpty) url = place['url']!;
     if (place['name']!.isNotEmpty) name.text = place['name']!;
     if (place['address']!.isNotEmpty) address.text = place['address']!;
     if (place['phone']!.isNotEmpty) phone.text = place['phone']!;
@@ -413,6 +416,7 @@ class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
           'memo': memo.text.trim(),
           'address': address.text.trim(),
           'main': main ? 1 : 0,
+          'url': url,
         },
         widget.row?['id']);
     if (mounted) Navigator.pop(context);
