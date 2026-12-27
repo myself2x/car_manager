@@ -86,7 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic>? lastWork;
   Map<String, dynamic>? lastFuel;
   Part? lastPart;
-  Part? nextPart;
   int alerts = 0;
   int index = 0;
 
@@ -109,10 +108,6 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final p in parts)
         if (p.lastDate != null) p
     ]..sort((a, b) => b.lastDate!.compareTo(a.lastDate!));
-    final due = [
-      for (final p in parts)
-        if (p.due != null) p
-    ]..sort((a, b) => a.due!.compareTo(b.due!));
     final s = await Db.list('shops', order: 'main DESC, id');
     final ins = (await Db.list('insurance',
             carId: car['id'], order: 'endDate DESC'))
@@ -126,7 +121,6 @@ class _HomeScreenState extends State<HomeScreen> {
       lastWork = work.isEmpty ? null : work.first;
       lastFuel = fuel.isEmpty ? null : fuel.first;
       lastPart = done.isEmpty ? null : done.first;
-      nextPart = due.isEmpty ? null : due.first;
       alerts = count;
     });
     await scheduleAlerts();
@@ -346,58 +340,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget recentCard(Map<String, dynamic> car) {
-    final work = lastWork;
-    return Panel(
-      onTap: () => open(
-          work == null ? MaintenanceForm(car: car) : HistoryScreen(car: car)),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.check_circle, color: accent, size: 16),
-          const SizedBox(width: 6),
-          text('최근 정비 내역 상세', 11.5, weight: FontWeight.w800),
-        ]),
-        const SizedBox(height: 5),
-        Row(children: [
-          Container(
-            width: 60,
-            height: 42,
-            decoration: BoxDecoration(
-                color: _soft, borderRadius: BorderRadius.circular(8)),
-            child: const Icon(Icons.car_repair, color: accent),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: work == null
-                    ? [text('아직 정비 기록이 없어요', 12, color: muted)]
-                    : [
-                        text('${work['type']}', 12.5, weight: FontWeight.w800),
-                        if ('${work['shop'] ?? ''}'.isNotEmpty)
-                          text('${work['shop']}', 10.5, color: muted),
-                        text(
-                            [
-                              _dot(work['workDate']),
-                              if (work['mileage'] != null)
-                                '${comma.format(work['mileage'])} km',
-                            ].join('  ·  '),
-                            10.5,
-                            color: muted),
-                      ]),
-          ),
-          pill(
-              work == null ? '기록하기' : '상세보기 ›',
-              () => open(work == null
-                  ? MaintenanceForm(car: car)
-                  : HistoryScreen(car: car)),
-              back: _soft),
-        ]),
-      ]),
-    );
-  }
-
   Widget menu(String label, String sub, IconData icon, Color color, Color tint,
           VoidCallback onTap) =>
       Expanded(
@@ -542,34 +484,17 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Text('차 관리',
                 style: TextStyle(fontWeight: FontWeight.w800))),
         IconButton(
+            tooltip: '알림',
+            onPressed: () => open(const AlertsScreen()),
+            icon: Badge(
+                isLabelVisible: alerts > 0,
+                label: Text('$alerts'),
+                child: const Icon(Icons.notifications_none, color: ink))),
+        IconButton(
             tooltip: '설정',
             onPressed: () => open(const SettingsScreen()),
             icon: const Icon(Icons.settings_outlined, color: ink)),
       ]);
-
-  Widget bottomBar(Map<String, dynamic> car) => NavigationBar(
-        height: 58,
-        backgroundColor: Colors.white,
-        selectedIndex: 0,
-        onDestinationSelected: (i) {
-          if (i == 1) open(HistoryScreen(car: car));
-          if (i == 2) open(const AlertsScreen());
-          if (i == 3) open(const SettingsScreen());
-        },
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.home), label: '홈'),
-          const NavigationDestination(
-              icon: Icon(Icons.bar_chart), label: '기록'),
-          NavigationDestination(
-              icon: Badge(
-                  isLabelVisible: alerts > 0,
-                  label: Text('$alerts'),
-                  child: const Icon(Icons.notifications_none)),
-              label: '알림'),
-          const NavigationDestination(
-              icon: Icon(Icons.person_outline), label: '마이페이지'),
-        ],
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -580,7 +505,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final ev = isEv(car);
     const gap = SizedBox(height: 6);
     return Scaffold(
-      bottomNavigationBar: bottomBar(car),
       body: SafeArea(
         // 폭 360 기준으로 그린 뒤 화면에 맞춰 줄이거나 늘려 스크롤이 없게 합니다.
         child: MediaQuery(
@@ -606,8 +530,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         header(),
                         gap,
                         carCard(car),
-                        gap,
-                        recentCard(car),
                         gap,
                         Row(children: [
                           menu(
