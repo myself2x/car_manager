@@ -152,12 +152,14 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: LayoutBuilder(builder: (context, size) {
             final tall = size.maxHeight > 120;
+            final big = size.maxHeight > 150;
             final badge = Container(
-              width: 44,
-              height: 44,
+              width: big ? 64 : 44,
+              height: big ? 64 : 44,
               decoration: BoxDecoration(
-                  color: tint, borderRadius: BorderRadius.circular(14)),
-              child: Icon(icon, color: color),
+                  color: tint,
+                  borderRadius: BorderRadius.circular(big ? 20 : 14)),
+              child: Icon(icon, color: color, size: big ? 34 : 24),
             );
             final texts = Column(
                 mainAxisSize: MainAxisSize.min,
@@ -168,12 +170,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
+                      style: TextStyle(
+                          fontSize: big ? 20 : 16,
+                          fontWeight: FontWeight.w800)),
                   Text(sub,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: muted)),
+                      style: TextStyle(fontSize: big ? 14 : 12, color: muted)),
                 ]);
             return tall
                 ? Center(
@@ -191,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  Widget callCard(String label, String name, bool filled, VoidCallback onOpen,
+  Widget callCard(String label, String? name, bool filled, VoidCallback onOpen,
           VoidCallback onCall) =>
       Expanded(
         child: Panel(
@@ -203,7 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 maxLines: 1,
                 style: TextStyle(
                     fontSize: 12, color: filled ? Colors.white : muted)),
-            Text(name,
+            Text(name ?? '아직 없음',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -216,8 +219,8 @@ class _HomeScreenState extends State<HomeScreen> {
               style: FilledButton.styleFrom(
                   backgroundColor: filled ? Colors.white : accent,
                   foregroundColor: filled ? accent : Colors.white),
-              child: const Text('전화',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
+              child: Text(name == null ? '등록하기' : '전화',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ]),
         ),
@@ -338,6 +341,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                   child: ChoiceChip(
                                     label: Text(cars[i]['name']),
                                     selected: i == index,
+                                    showCheckmark: false,
+                                    shape: const StadiumBorder(),
+                                    side: BorderSide.none,
+                                    backgroundColor: Colors.white,
+                                    selectedColor: ink,
+                                    labelStyle: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: i == index ? Colors.white : muted),
                                     onSelected: (_) {
                                       index = i;
                                       load();
@@ -399,7 +410,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         callCard(
                             end == null ? '자동차보험' : '보험 · ${end.month}/${end.day} 만료',
                             insurance == null
-                                ? '등록하기'
+                                ? null
                                 : '${insurance!['company']}',
                             true,
                             () => open(InsuranceScreen(car: car)),
@@ -407,7 +418,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(width: 10),
                         callCard(
                             '내 정비소',
-                            shops.isEmpty ? '등록하기' : '${shops.first['name']}',
+                            shops.isEmpty ? null : '${shops.first['name']}',
                             false,
                             () => open(const ShopsScreen()),
                             callShop),
