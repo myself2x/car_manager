@@ -740,9 +740,9 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('설정')),
         body: ListView(padding: const EdgeInsets.all(14), children: [
+          item(Icons.menu_book, '사용방법', () => text(context, '사용방법', usage)),
           item(Icons.directions_car, '차량 추가·관리',
               () => push(context, const CarsScreen())),
-          item(Icons.menu_book, '사용방법', () => text(context, '사용방법', usage)),
           item(Icons.help_outline, '자주 묻는 문제',
               () => text(context, '자주 묻는 문제', faq)),
           item(Icons.auto_awesome, 'AI 연결',
