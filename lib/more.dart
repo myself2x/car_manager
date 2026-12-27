@@ -294,8 +294,12 @@ class _ShopsScreenState extends State<ShopsScreen> {
                       const SizedBox(height: 8),
                       pair(
                           FilledButton(
-                              onPressed: () => dial(context, '${s['phone']}'),
-                              child: const Text('전화')),
+                              onPressed: () => '${s['phone']}'.isEmpty
+                                  ? open(s)
+                                  : dial(context, '${s['phone']}'),
+                              child: Text('${s['phone']}'.isEmpty
+                                  ? '번호 넣기'
+                                  : '전화')),
                           OutlinedButton(
                               onPressed: () => open(s),
                               child: const Text('수정'))),
@@ -321,7 +325,7 @@ class ShopForm extends StatefulWidget {
   State<ShopForm> createState() => _ShopFormState();
 }
 
-class _ShopFormState extends State<ShopForm> {
+class _ShopFormState extends State<ShopForm> with WidgetsBindingObserver {
   late final name = TextEditingController(text: widget.row?['name'] ?? '');
   late final phone = TextEditingController(text: widget.row?['phone'] ?? '');
   late final memo = TextEditingController(text: widget.row?['memo'] ?? '');
@@ -332,7 +336,38 @@ class _ShopFormState extends State<ShopForm> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.shared != null) fill(widget.shared!);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 지도에서 번호를 복사하고 돌아오면 전화번호 칸에 바로 넣습니다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !kIsWeb) fillCopiedPhone();
+  }
+
+  Future<void> fillCopiedPhone() async {
+    if (phone.text.trim().isNotEmpty) return;
+    // 화면이 다시 앞에 온 직후에는 복사한 내용을 못 읽을 수 있습니다.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted || !RegExp(r'^0[0-9\-. )]{7,14}$|^1[568][0-9]{2}-?[0-9]{4}$').hasMatch(text)) {
+      return;
+    }
+    setState(() => phone.text = text);
+    toast(context, '복사한 전화번호를 넣었어요.');
+  }
+
+  Future<void> findPhone() async {
+    final query = '${name.text} ${address.text}'.trim();
+    await openMap(context, {'name': query.isEmpty ? '자동차 정비소' : query});
   }
 
   void fill(String raw) {
@@ -360,8 +395,8 @@ class _ShopFormState extends State<ShopForm> {
   }
 
   Future<void> save() async {
-    if (name.text.trim().isEmpty || phone.text.trim().isEmpty) {
-      toast(context, '이름과 전화번호를 입력해 주세요.');
+    if (name.text.trim().isEmpty) {
+      toast(context, '정비소 이름을 입력해 주세요.');
       return;
     }
     if (main) {
@@ -398,7 +433,11 @@ class _ShopFormState extends State<ShopForm> {
         TextField(
             controller: phone,
             keyboardType: TextInputType.phone,
-            decoration: field('전화번호')),
+            decoration: field('전화번호 (나중에 넣어도 돼요)')),
+        OutlinedButton.icon(
+            onPressed: findPhone,
+            icon: const Icon(Icons.search),
+            label: const Text('지도에서 전화번호 찾기')),
         TextField(controller: address, decoration: field('주소 (선택, 찾아가기에 씀)')),
         TextField(
             controller: memo, maxLines: 2, decoration: field('비고 (선택)')),

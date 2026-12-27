@@ -199,7 +199,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void callShop() {
     if (shops.length == 1) {
-      dial(context, '${shops.first['phone']}');
+      if ('${shops.first['phone']}'.isEmpty) {
+        open(ShopForm(row: shops.first));
+      } else {
+        dial(context, '${shops.first['phone']}');
+      }
       return;
     }
     showModalBottomSheet(
@@ -220,9 +224,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 trailing: FilledButton(
                     onPressed: () {
                       Navigator.pop(c);
-                      dial(context, '${s['phone']}');
+                      if ('${s['phone']}'.isEmpty) {
+                        open(ShopForm(row: s));
+                      } else {
+                        dial(context, '${s['phone']}');
+                      }
                     },
-                    child: const Text('전화 걸기')),
+                    child: Text(
+                        '${s['phone']}'.isEmpty ? '번호 넣기' : '전화 걸기')),
               ),
             TextButton(
                 onPressed: () => Navigator.pop(c), child: const Text('취소')),
