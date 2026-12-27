@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -15,6 +16,7 @@ import 'data.dart';
 import 'home.dart';
 import 'main.dart';
 import 'photo.dart';
+import 'share.dart';
 
 // ---------------------------------------------------------------- 차 관리
 class CarsScreen extends StatefulWidget {
@@ -312,8 +314,9 @@ class _ShopsScreenState extends State<ShopsScreen> {
 }
 
 class ShopForm extends StatefulWidget {
-  const ShopForm({super.key, this.row});
+  const ShopForm({super.key, this.row, this.shared});
   final Map<String, dynamic>? row;
+  final String? shared;
   @override
   State<ShopForm> createState() => _ShopFormState();
 }
@@ -325,6 +328,36 @@ class _ShopFormState extends State<ShopForm> {
   late final address =
       TextEditingController(text: widget.row?['address'] ?? '');
   late bool main = widget.row?['main'] == 1;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.shared != null) fill(widget.shared!);
+  }
+
+  void fill(String raw) {
+    final text = raw.trim();
+    // 전화번호만 복사한 경우에는 번호 칸에만 넣습니다.
+    if (RegExp(r'^[0-9+\-. ()]{8,20}$').hasMatch(text)) {
+      phone.text = text;
+      return;
+    }
+    final place = parseSharedPlace(text);
+    if (place['name']!.isNotEmpty) name.text = place['name']!;
+    if (place['address']!.isNotEmpty) address.text = place['address']!;
+    if (place['phone']!.isNotEmpty) phone.text = place['phone']!;
+  }
+
+  Future<void> paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      toast(context, '복사한 내용이 없어요.');
+      return;
+    }
+    setState(() => fill(text));
+  }
 
   Future<void> save() async {
     if (name.text.trim().isEmpty || phone.text.trim().isEmpty) {
@@ -357,6 +390,10 @@ class _ShopFormState extends State<ShopForm> {
   Widget build(BuildContext context) => formPage(
       widget.row == null ? '정비소 등록' : '정비소 수정',
       [
+        OutlinedButton.icon(
+            onPressed: paste,
+            icon: const Icon(Icons.content_paste),
+            label: const Text('지도에서 복사한 것 붙여넣기')),
         TextField(controller: name, decoration: field('정비소 이름')),
         TextField(
             controller: phone,

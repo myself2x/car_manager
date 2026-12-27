@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ai.dart';
@@ -93,6 +95,22 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     load();
+    if (!kIsWeb) {
+      share.setMethodCallHandler((_) => takeShared());
+      takeShared();
+    }
+  }
+
+  static const share = MethodChannel('car_app/share');
+
+  /// 지도 앱에서 '공유'로 들어온 정비소를 등록 화면에 채웁니다.
+  Future<void> takeShared() async {
+    String? text;
+    try {
+      text = await share.invokeMethod<String>('take');
+    } catch (_) {}
+    if (text == null || !mounted) return;
+    await open(ShopForm(shared: text));
   }
 
   Future<void> load() async {
