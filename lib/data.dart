@@ -26,10 +26,11 @@ class Db {
   static Database? _db;
   static Future<Database> get db async => _db ??= await openDatabase(
         p.join(await getDatabasesPath(), 'car_app_v11.db'),
-        version: 3,
+        version: 4,
         onUpgrade: (d, from, to) async {
           if (from < 2) await _v2(d);
           if (from < 3) await _v3(d);
+          if (from < 4) await _v4(d);
         },
         onCreate: (d, v) async {
           await d.execute(
@@ -43,6 +44,7 @@ class Db {
           }
           await _v2(d);
           await _v3(d);
+          await _v4(d);
         },
       );
 
@@ -78,6 +80,10 @@ class Db {
         'CREATE TABLE shops(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, memo TEXT, main INTEGER)');
     await d.execute(
         'CREATE TABLE insurance(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, carId INTEGER, driver TEXT, company TEXT, startDate TEXT, endDate TEXT, claimPhone TEXT, roadPhone TEXT, memo TEXT)');
+  }
+
+  static Future<void> _v4(Database d) async {
+    await d.execute('ALTER TABLE shops ADD COLUMN address TEXT');
   }
 
   static Future<List<Map<String, dynamic>>> list(String t,

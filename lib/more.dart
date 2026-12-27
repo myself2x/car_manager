@@ -12,6 +12,7 @@ import 'package:sqflite/sqflite.dart';
 import 'ai.dart';
 import 'common.dart';
 import 'data.dart';
+import 'home.dart';
 import 'main.dart';
 import 'photo.dart';
 
@@ -281,6 +282,10 @@ class _ShopsScreenState extends State<ShopsScreen> {
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w800)),
                       Text('${s['phone']}'),
+                      if ('${s['address'] ?? ''}'.isNotEmpty)
+                        TextButton(
+                            onPressed: () => openMap(context, s),
+                            child: Text('${s['address']}  ·  찾아가기 ›')),
                       if ('${s['memo'] ?? ''}'.isNotEmpty)
                         Text('비고: ${s['memo']}',
                             style: const TextStyle(color: muted)),
@@ -312,6 +317,8 @@ class _ShopFormState extends State<ShopForm> {
   late final name = TextEditingController(text: widget.row?['name'] ?? '');
   late final phone = TextEditingController(text: widget.row?['phone'] ?? '');
   late final memo = TextEditingController(text: widget.row?['memo'] ?? '');
+  late final address =
+      TextEditingController(text: widget.row?['address'] ?? '');
   late bool main = widget.row?['main'] == 1;
 
   Future<void> save() async {
@@ -328,6 +335,7 @@ class _ShopFormState extends State<ShopForm> {
           'name': name.text.trim(),
           'phone': phone.text.trim(),
           'memo': memo.text.trim(),
+          'address': address.text.trim(),
           'main': main ? 1 : 0,
         },
         widget.row?['id']);
@@ -349,6 +357,7 @@ class _ShopFormState extends State<ShopForm> {
             controller: phone,
             keyboardType: TextInputType.phone,
             decoration: field('전화번호')),
+        TextField(controller: address, decoration: field('주소 (선택, 찾아가기에 씀)')),
         TextField(
             controller: memo, maxLines: 2, decoration: field('비고 (선택)')),
         SwitchListTile(
