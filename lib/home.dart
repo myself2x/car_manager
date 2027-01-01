@@ -12,16 +12,20 @@ import 'more.dart';
 import 'photo.dart';
 import 'records.dart';
 import 'share.dart';
-
-const _green = Color(0xFF0F8A55);
-const _teal = Color(0xFF0B8C8C);
-const _soft = Color(0xFFEEF3FF);
+import 'style.dart';
 
 String _dot(Object? date) {
   final d = DateTime.tryParse('$date');
-  return d == null
-      ? '-'
-      : '${d.year}.${'${d.month}'.padLeft(2, '0')}.${'${d.day}'.padLeft(2, '0')}';
+  return d == null ? '-' : dot(d);
+}
+
+/// 최근 날짜는 '12월 14일', 열 달이 넘었으면 '2025.12.14'
+String _recent(Object? date) {
+  final d = DateTime.tryParse('$date');
+  if (d == null) return '';
+  return DateTime.now().difference(d).inDays > 300
+      ? dot(d)
+      : '${d.month}월 ${d.day}일';
 }
 
 Future<void> openMap(BuildContext c, Map<String, dynamic> shop) async {
@@ -32,10 +36,11 @@ Future<void> openMap(BuildContext c, Map<String, dynamic> shop) async {
   try {
     // 공유로 등록한 곳은 그 장소 페이지로 바로 갑니다.
     ok = await launchUrl(
-        url.isEmpty
-            ? Uri.https('map.naver.com', '/p/search/$query')
-            : Uri.parse(url),
-        mode: LaunchMode.externalApplication);
+      url.isEmpty
+          ? Uri.https('map.naver.com', '/p/search/$query')
+          : Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
   } catch (_) {}
   if (!ok && c.mounted) toast(c, '지도를 열지 못했습니다.');
 }
@@ -44,8 +49,10 @@ Future<void> openMap(BuildContext c, Map<String, dynamic> shop) async {
 Future<void> openNearbyShops(BuildContext c) async {
   var ok = false;
   try {
-    ok = await launchUrl(Uri.https('map.naver.com', '/p/search/자동차 정비소'),
-        mode: LaunchMode.externalApplication);
+    ok = await launchUrl(
+      Uri.https('map.naver.com', '/p/search/자동차 정비소'),
+      mode: LaunchMode.externalApplication,
+    );
   } catch (_) {}
   if (!ok && c.mounted) toast(c, '지도를 열지 못했습니다.');
 }
@@ -94,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic>? lastWork;
   Map<String, dynamic>? lastFuel;
   Part? lastPart;
+  double? km;
   int alerts = 0;
   int index = 0;
 
@@ -120,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final name = parseSharedPlace(text)['name'];
     final same = [
       for (final s in await Db.list('shops', order: 'id'))
-        if (s['name'] == name) s
+        if (s['name'] == name) s,
     ];
     if (!mounted) return;
     await open(ShopForm(row: same.isEmpty ? null : same.first, shared: text));
@@ -130,19 +138,28 @@ class _HomeScreenState extends State<HomeScreen> {
     final list = await Db.list('cars', order: 'id');
     if (index >= list.length) index = 0;
     final car = list[index];
-    final work = await Db.list('maintenance',
-        carId: car['id'], order: 'workDate DESC, id DESC');
-    final fuel = await Db.list('fuel',
-        carId: car['id'], order: 'fuelDate DESC, id DESC');
+    final work = await Db.list(
+      'maintenance',
+      carId: car['id'],
+      order: 'workDate DESC, id DESC',
+    );
+    final fuel = await Db.list(
+      'fuel',
+      carId: car['id'],
+      order: 'fuelDate DESC, id DESC',
+    );
     final parts = await Part.of(car);
+    final odo = await Odometer.of(car);
     final done = [
       for (final p in parts)
-        if (p.lastDate != null) p
+        if (p.lastDate != null) p,
     ]..sort((a, b) => b.lastDate!.compareTo(a.lastDate!));
     final s = await Db.list('shops', order: 'main DESC, id');
-    final ins = (await Db.list('insurance',
-            carId: car['id'], order: 'endDate DESC'))
-        .where((r) => r['kind'] == 'car');
+    final ins = (await Db.list(
+      'insurance',
+      carId: car['id'],
+      order: 'endDate DESC',
+    )).where((r) => r['kind'] == 'car');
     final count = (await upcomingAlerts()).length;
     if (!mounted) return;
     setState(() {
@@ -153,6 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
       lastFuel = fuel.isEmpty ? null : fuel.first;
       lastPart = done.isEmpty ? null : done.first;
       alerts = count;
+      km = odo.km;
     });
     await scheduleAlerts();
   }
@@ -171,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final numbers = {
       '사고접수': '${ins['claimPhone'] ?? ''}',
-      '긴급출동': '${ins['roadPhone'] ?? ''}'
+      '긴급출동': '${ins['roadPhone'] ?? ''}',
     }..removeWhere((_, v) => v.isEmpty);
     if (numbers.isEmpty) {
       open(InsuranceForm(car: car, kind: 'car', row: ins));
@@ -183,368 +201,305 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('${ins['company']}에 전화',
-                    style: const TextStyle(
-                        fontSize: 19, fontWeight: FontWeight.w800)),
-                for (final e in numbers.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 52)),
-                      onPressed: () {
-                        Navigator.pop(c);
-                        dial(context, e.value);
-                      },
-                      child: Text('${e.key} ${e.value}'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${ins['company']}에 전화',
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              for (final e in numbers.entries)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 52),
                     ),
+                    onPressed: () {
+                      Navigator.pop(c);
+                      dial(context, e.value);
+                    },
+                    child: Text('${e.key} ${e.value}'),
                   ),
-                TextButton(
-                    onPressed: () => Navigator.pop(c), child: const Text('취소')),
-              ]),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('취소'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   // ------------------------------------------------------------ 조각
-  Widget text(String t, double size,
-          {Color color = ink, FontWeight weight = FontWeight.w500}) =>
-      Text(t,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-              fontSize: size, height: 1.25, color: color, fontWeight: weight));
-
-  Widget circle(IconData icon, Color color, Color tint, [double size = 38]) =>
-      Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
-        child: Icon(icon, color: color, size: size * 0.56),
-      );
-
-  Widget pill(String label, VoidCallback onTap,
-          {Color back = Colors.white, IconData? icon}) =>
-      Material(
-        color: back,
-        shape: const StadiumBorder(side: BorderSide(color: Color(0xFFC9D6FF))),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[
-                Icon(icon, size: 14, color: accent),
-                const SizedBox(width: 3),
-              ],
-              text(label, 12, color: accent, weight: FontWeight.w800),
-            ]),
-          ),
-        ),
-      );
-
-  Widget summary(IconData icon, Color color, String label, String date,
-          String sub) =>
-      Expanded(
-        child: Column(children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 3),
-          text(label, 10, color: muted),
-          text(date, 13, weight: FontWeight.w800),
-          text(sub, 9.5, color: muted),
-        ]),
-      );
-
-  Widget carCard(Map<String, dynamic> car) {
+  Widget carCard(Map<String, dynamic> car, double height) {
     final photo = carPhoto(car['photo'] as String?);
     final model = '${car['brand'] ?? ''} ${car['model'] ?? ''}'.trim();
-    final ev = isEv(car);
-    final work = lastWork, fuel = lastFuel, part = lastPart;
-    return Panel(
-      padding: const EdgeInsets.all(8),
-      child: Column(children: [
-        SizedBox(
-          height: 92,
-          child: Row(children: [
-            Expanded(
-              flex: 11,
-              child: InkWell(
-                onTap: () => open(CarLookScreen(car: car)),
-                child: photo != null
-                    ? Center(child: Image(image: photo, fit: BoxFit.contain))
-                    : carArt(car['type'] ?? 0, car['color'] ?? 0),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 9,
-              child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    text(model.isEmpty ? '${car['name']}' : model, 15,
-                        weight: FontWeight.w800),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () => open(MaintenanceForm(car: car)),
-                      style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 8)),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('정비 기록',
-                          style: TextStyle(fontWeight: FontWeight.w800)),
+    final name = model.isEmpty ? '${car['name']}' : model;
+    return SoftCard(
+      height: height,
+      onTap: () => open(CarLookScreen(car: car)),
+      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 11,
+            child: photo != null
+                ? Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Image(image: photo, fit: BoxFit.contain),
                     ),
-                  ]),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: carArt(car['type'] ?? 0, car['color'] ?? 0),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 7,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: heavy(name.length > 5 ? 18 : 25),
+                ),
+                const SizedBox(height: 7),
+                const Text('주행거리', style: small),
+                fit(
+                  km == null ? '기록 없음' : '${comma.format(km)} km',
+                  heavy(km == null ? 15 : 19),
+                ),
+              ],
             ),
-          ]),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          decoration: BoxDecoration(
-              color: const Color(0xFFF5F8FF),
-              borderRadius: BorderRadius.circular(12)),
-          child: Row(children: [
-            summary(
-                Icons.build_outlined,
-                accent,
-                '마지막 정비',
-                _dot(work?['workDate']),
-                work == null ? '기록 없음' : '${work['type']}'),
-            summary(
-                Icons.album_outlined,
-                _teal,
-                '마지막 소모품 교체',
-                part == null ? '-' : _dot(ymd.format(part.lastDate!)),
-                part == null ? '기록 없음' : '${part.name} 교체'),
-            summary(
-                ev ? Icons.ev_station_outlined : Icons.local_gas_station_outlined,
-                _green,
-                ev ? '최근 충전' : '최근 주유',
-                _dot(fuel?['fuelDate']),
-                fuel == null
-                    ? '기록 없음'
-                    : '${ev ? '충전' : '주유'} (${fuel['fuelAmount']}${ev ? 'kWh' : 'L'})'),
-          ]),
-        ),
-      ]),
+          ),
+          chevron,
+        ],
+      ),
     );
   }
 
-  /// 화면이 길면 남는 높이를 여백 대신 메뉴 버튼 크기에 줍니다.
-  double tilePad = 6;
-
-  Widget menu(String label, String sub, IconData icon, Color color, Color tint,
-          VoidCallback onTap) =>
-      Expanded(
-        child: Panel(
-          onTap: onTap,
-          padding: EdgeInsets.symmetric(horizontal: 9, vertical: tilePad),
-          child: Row(children: [
-            circle(icon, color, tint),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    text(label, 12.5, weight: FontWeight.w800),
-                    text(sub, 9.5, color: muted),
-                  ]),
+  Widget tile(
+    Tone tone,
+    IconData icon,
+    String label,
+    String note,
+    String date,
+    double height,
+    VoidCallback onTap,
+  ) => Expanded(
+    child: SoftCard(
+      height: height,
+      onTap: onTap,
+      padding: const EdgeInsets.only(left: 9, right: 3),
+      child: Row(
+        children: [
+          ToneCircle(tone, icon: icon, size: 44),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                fit(label, heavy(17)),
+                const SizedBox(height: 3),
+                fit(note, small),
+                if (date.isNotEmpty)
+                  fit(date, heavy(16.5).copyWith(fontWeight: FontWeight.w700)),
+              ],
             ),
-            const Icon(Icons.chevron_right, size: 16, color: muted),
-          ]),
-        ),
-      );
+          ),
+          chevron,
+        ],
+      ),
+    ),
+  );
 
-  Widget insuranceCard(Map<String, dynamic> car) {
+  Widget insuranceCard(Map<String, dynamic> car, double height) {
     final ins = insurance;
     final end = DateTime.tryParse('${ins?['endDate']}');
-    return Panel(
-      color: accent,
+    return BlueCard(
+      height: height,
       onTap: () => open(InsuranceScreen(car: car)),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      child: Row(children: [
-        const Icon(Icons.shield_outlined, color: Colors.white, size: 32),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                text(ins == null ? '자동차보험' : '자동차보험 · ${ins['company']}', 11.5,
-                    color: Colors.white),
-                text(
-                    ins == null
-                        ? '등록해 주세요'
-                        : end == null
-                            ? '만기일을 넣어 주세요'
-                            : '만기일 ${_dot(ins['endDate'])}',
-                    15,
-                    color: Colors.white,
-                    weight: FontWeight.w800),
-              ]),
-        ),
-        const SizedBox(width: 8),
-        Column(mainAxisSize: MainAxisSize.min, children: [
-          pill(ins == null ? '등록하기' : '바로 전화', () => callInsurance(car),
-              icon: ins == null ? Icons.add : Icons.call),
-          const SizedBox(height: 3),
-          text('사고접수 · 긴급출동', 9, color: Colors.white),
-        ]),
-      ]),
+      icon: Icons.verified_user_outlined,
+      label: ins == null ? '자동차보험' : '자동차보험 · ${ins['company']}',
+      title: ins == null
+          ? '등록해 주세요'
+          : end == null
+          ? '만기일을 넣어 주세요'
+          : '만기일 ${dot(end)}',
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Pill(
+            ins == null ? '등록하기' : '바로 전화',
+            () => callInsurance(car),
+            icon: ins == null ? Icons.add : Icons.call,
+            white: true,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '사고접수 · 긴급출동',
+            style: small.copyWith(fontSize: 11, color: Colors.white),
+          ),
+        ],
+      ),
     );
   }
+
+  List<Map<String, dynamic>> get mainShops => [
+    for (final s in shops)
+      if (s['main'] == 1) s,
+  ];
+
+  Widget shopName(String name) => Text(
+    name,
+    maxLines: name.length > 6 ? 2 : 1,
+    overflow: TextOverflow.ellipsis,
+    style: heavy(name.length > 6 ? 15 : 18),
+  );
+
+  List<Widget> shopButtons(Map<String, dynamic> s) => [
+    Pill('찾아가기', () => openMap(context, s), icon: Icons.location_on),
+    const SizedBox(width: 6),
+    '${s['phone'] ?? ''}'.isEmpty
+        ? Pill('번호', () => open(ShopForm(row: s, find: true)), icon: Icons.add)
+        : Pill('전화', () => dial(context, '${s['phone']}'), icon: Icons.call),
+  ];
 
   /// 첫 화면에 보이기를 켠 곳이 둘 이상이면 한 줄씩 모두 보여 줍니다.
-  Widget shopList(List<Map<String, dynamic>> list) => Panel(
+  Widget shopCard(double height) {
+    final many = mainShops;
+    if (many.length > 1) {
+      return SoftCard(
         onTap: () => open(const ShopsScreen()),
-        padding: const EdgeInsets.all(8),
-        child: Column(children: [
-          Row(children: [
-            Expanded(child: text('정비소 안내', 11, weight: FontWeight.w800)),
-            InkWell(
-              onTap: () => openNearbyShops(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: text('주변 찾기', 11,
-                    color: accent, weight: FontWeight.w800),
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        child: Column(
+          children: [
+            for (final s in many)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(child: shopName('${s['name']}')),
+                    const SizedBox(width: 6),
+                    ...shopButtons(s),
+                  ],
+                ),
               ),
-            ),
-            text('더보기 ›', 11, color: muted),
-          ]),
-          for (final s in list)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Row(children: [
-                Expanded(
-                    child:
-                        text('${s['name']}', 12.5, weight: FontWeight.w800)),
-                const SizedBox(width: 6),
-                if ('${s['phone']}'.isEmpty)
-                  pill('번호 넣기', () => open(ShopForm(row: s, find: true)),
-                      icon: Icons.add)
-                else
-                  pill('전화', () => dial(context, '${s['phone']}'),
-                      icon: Icons.call),
-                const SizedBox(width: 6),
-                pill('찾아가기', () => openMap(context, s),
-                    icon: Icons.location_on),
-              ]),
-            ),
-        ]),
-      );
-
-  Widget shopCard() {
-    final shown = [
-      for (final s in shops)
-        if (s['main'] == 1) s
-    ];
-    if (shown.length > 1) return shopList(shown);
-    final shop = shops.isEmpty ? null : shops.first;
-    final address = '${shop?['address'] ?? ''}';
-    return Panel(
-      onTap: () => open(const ShopsScreen()),
-      padding: const EdgeInsets.all(8),
-      child: Row(children: [
-        Container(
-          width: 72,
-          height: 62,
-          decoration: BoxDecoration(
-              color: _soft, borderRadius: BorderRadius.circular(10)),
-          child: const Icon(Icons.storefront, color: accent, size: 34),
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
+      );
+    }
+    final shop = shops.isEmpty ? null : shops.first;
+    return SoftCard(
+      height: height,
+      onTap: () => open(const ShopsScreen()),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.storefront_outlined, color: blue, size: 35),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Expanded(
-                      child: text('정비소 안내', 11, weight: FontWeight.w800)),
-                  if (shop != null)
-                    InkWell(
-                      onTap: () => openNearbyShops(context),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: text('주변 찾기', 11,
-                            color: accent, weight: FontWeight.w800),
-                      ),
-                    ),
-                  text('더보기 ›', 11, color: muted),
-                ]),
-                text(shop == null ? '자주 가는 정비소를 등록해 주세요' : '${shop['name']}',
-                    shop == null ? 11.5 : 13.5,
-                    weight: FontWeight.w800),
-                if (shop != null)
-                  text(address.isEmpty ? '${shop['phone']}' : address, 10.5,
-                      color: muted),
-                const SizedBox(height: 4),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  if (shop == null) ...[
-                    pill('주변 찾기', () => openNearbyShops(context),
-                        icon: Icons.search),
-                    const SizedBox(width: 6),
-                    pill('등록하기', () => open(const ShopForm()), icon: Icons.add),
-                  ] else ...[
-                    pill(
-                        '${shop['phone']}'.isEmpty ? '번호 넣기' : '전화',
-                        () => '${shop['phone']}'.isEmpty
-                            ? open(ShopForm(row: shop, find: true))
-                            : dial(context, '${shop['phone']}'),
-                        icon: Icons.call),
-                    const SizedBox(width: 6),
-                    pill('찾아가기 ›', () => openMap(context, shop),
-                        icon: Icons.location_on),
-                  ],
-                ]),
-              ]),
-        ),
-      ]),
+                const Text('내 정비소', style: small),
+                shop == null
+                    ? fit('등록해 주세요', heavy(17))
+                    : shopName('${shop['name']}'),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (shop == null) ...[
+            Pill('주변 찾기', () => openNearbyShops(context)),
+            const SizedBox(width: 6),
+            Pill('등록', () => open(const ShopForm()), icon: Icons.add),
+          ] else
+            ...shopButtons(shop),
+        ],
+      ),
     );
   }
 
-  Widget header() => Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          const SizedBox(width: 4),
-          Expanded(
-              child: text('내차수첩', 19, weight: FontWeight.w900)),
+  Widget header() => Padding(
+    padding: const EdgeInsets.only(left: 10),
+    child: Row(
+      children: [
+        Expanded(child: Text('내차수첩', style: heavy(25))),
         IconButton(
-            tooltip: '알림',
-            onPressed: () => open(const AlertsScreen()),
-            icon: Badge(
-                isLabelVisible: alerts > 0,
-                label: Text('$alerts'),
-                child: const Icon(Icons.notifications_none, color: ink))),
-        IconButton(
-            tooltip: '설정',
-            onPressed: () => open(const SettingsScreen()),
-            icon: const Icon(Icons.settings_outlined, color: ink)),
-        ]),
-        Row(children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (var i = 0; i < cars.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  // 아이폰 웹에서 ChoiceChip 글자가 잘려 직접 그립니다.
-                  child: pill('${cars[i]['name']}', () {
-                    index = i;
-                    load();
-                  },
-                      back: i == index ? const Color(0xFFDCE6FF) : Colors.white,
-                      icon: i == index ? Icons.check : null),
-                ),
-            ]),
+          tooltip: '알림',
+          onPressed: () => open(const AlertsScreen()),
+          icon: Badge(
+            isLabelVisible: alerts > 0,
+            backgroundColor: const Color(0xFFDC1B22),
+            label: Text('$alerts'),
+            child: const Icon(Icons.notifications_none, color: deep, size: 28),
           ),
         ),
-        ]),
-      ]);
+        IconButton(
+          tooltip: '설정',
+          onPressed: () => open(const SettingsScreen()),
+          icon: const Icon(Icons.settings_outlined, color: deep, size: 27),
+        ),
+      ],
+    ),
+  );
+
+  Widget carTabs() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (var i = 0; i < cars.length; i++)
+          Semantics(
+            button: true,
+            selected: i == index,
+            child: InkWell(
+              onTap: () {
+                index = i;
+                load();
+              },
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.only(top: 4, bottom: 3),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      width: 3,
+                      color: i == index ? blue : Colors.transparent,
+                    ),
+                  ),
+                ),
+                child: Text(
+                  '${cars[i]['name']}',
+                  style:
+                      heavy(
+                        17,
+                        color: i == index ? deep : const Color(0xFF55617C),
+                      ).copyWith(
+                        fontWeight: i == index
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                      ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -553,70 +508,120 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final car = cars[index];
     final ev = isEv(car);
-    const gap = SizedBox(height: 8);
+    final work = _recent(lastWork?['workDate']);
+    final fuel = _recent(lastFuel?['fuelDate']);
+    final part = lastPart == null ? '' : _recent(lastPart!.lastDate);
+    const gap = SizedBox(height: 10);
     return Scaffold(
-      body: SafeArea(
-        // 폭 360 기준으로 그린 뒤 화면에 맞춰 줄이거나 늘려 스크롤이 없게 합니다.
-        child: MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.noScaling),
-          child: LayoutBuilder(builder: (context, size) {
-            final height = math.max(
-                600.0, size.maxHeight * 360 / math.max(size.maxWidth, 1));
-            tilePad = 6 + (height - 600).clamp(0, 180) * 0.18;
-            return FittedBox(
-              fit: BoxFit.contain,
-              alignment: Alignment.topCenter,
-              // 내용이 화면보다 크면 전체가 줄어듭니다.
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                    minWidth: 360, maxWidth: 360, minHeight: height),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 22, 10, 6),
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // 상단과 차 카드는 한 묶음입니다.
-                        Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [header(), gap, carCard(car)]),
-                        gap,
-                        Row(children: [
-                          menu(
-                              ev ? '충전 기록' : '주유 기록',
-                              ev ? '영수증 · 충전기' : '영수증 · 주유기',
-                              ev
-                                  ? Icons.ev_station_outlined
-                                  : Icons.local_gas_station_outlined,
-                              _green,
-                              const Color(0xFFE2F5EC),
-                              () => open(FuelForm(car: car))),
-                          const SizedBox(width: 8),
-                          menu('정비 이력', '정비 내역 보기', Icons.build_outlined,
-                              accent, _soft,
-                              () => open(HistoryScreen(car: car))),
-                        ]),
-                        gap,
-                        Row(children: [
-                          menu('경고등 확인', '계기판 촬영', Icons.warning_amber_rounded,
-                              amber, const Color(0xFFFFF0DC),
-                              () => open(const WarningScreen())),
-                          const SizedBox(width: 8),
-                          menu('소모품 관리', '교체 주기 확인', Icons.album_outlined,
-                              _teal, const Color(0xFFE3F4F6),
-                              () => open(PartsScreen(car: car))),
-                        ]),
-                        gap,
-                        insuranceCard(car),
-                        gap,
-                        shopCard(),
-                      ]),
-                ),
-              ),
-            );
-          }),
+      body: Backdrop(
+        child: SafeArea(
+          // 폭 360 기준으로 그린 뒤 화면에 맞춰 줄이거나 늘려 스크롤이 없게 합니다.
+          child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.noScaling),
+            child: LayoutBuilder(
+              builder: (context, size) {
+                final height = math.max(
+                  600.0,
+                  size.maxHeight * 360 / math.max(size.maxWidth, 1),
+                );
+                // 제목·여백과 여러 정비소 목록을 뺀 높이를 칸들이 나눠 가집니다.
+                final shopList = mainShops.length > 1
+                    ? 12.0 + mainShops.length * 46
+                    : 0.0;
+                final k =
+                    ((height - 158 - shopList) / (shopList > 0 ? 478 : 566))
+                        .clamp(0.8, 1.2);
+                return SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    alignment: Alignment.topCenter,
+                    // 내용이 화면보다 크면 전체가 줄어듭니다.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: 360,
+                        maxWidth: 360,
+                        minHeight: height,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            header(),
+                            carTabs(),
+                            gap,
+                            carCard(car, 146 * k),
+                            gap,
+                            Row(
+                              children: [
+                                tile(
+                                  greenTone,
+                                  ev
+                                      ? Icons.ev_station
+                                      : Icons.local_gas_station,
+                                  ev ? '충전 기록' : '주유 기록',
+                                  fuel.isEmpty
+                                      ? '아직 없음'
+                                      : (ev ? '최근 충전' : '최근 주유'),
+                                  fuel,
+                                  122 * k,
+                                  () => open(
+                                    RecordScreen(car: car, log: Log.fuel),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                tile(
+                                  blueTone,
+                                  Icons.build_outlined,
+                                  '정비 기록',
+                                  work.isEmpty ? '아직 없음' : '최근 정비',
+                                  work,
+                                  122 * k,
+                                  () => open(
+                                    RecordScreen(car: car, log: Log.work),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            gap,
+                            Row(
+                              children: [
+                                tile(
+                                  tealTone,
+                                  Icons.album_outlined,
+                                  '소모품 관리',
+                                  part.isEmpty ? '교체 주기' : '최근 교체',
+                                  part,
+                                  122 * k,
+                                  () => open(PartsScreen(car: car)),
+                                ),
+                                const SizedBox(width: 10),
+                                tile(
+                                  orangeTone,
+                                  Icons.warning_amber_rounded,
+                                  '경고등 확인',
+                                  '계기판 촬영',
+                                  '',
+                                  122 * k,
+                                  () => open(const WarningScreen()),
+                                ),
+                              ],
+                            ),
+                            gap,
+                            insuranceCard(car, 88 * k),
+                            gap,
+                            shopCard(88 * k),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -646,43 +651,55 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   Future<void> open(Map<String, String> item) async {
     final cars = await Db.list('cars', order: 'id');
-    final car = cars.firstWhere((c) => '${c['id']}' == item['carId'],
-        orElse: () => cars.first);
+    final car = cars.firstWhere(
+      (c) => '${c['id']}' == item['carId'],
+      orElse: () => cars.first,
+    );
     if (!mounted) return;
     await push(
-        context,
-        item['kind'] == 'part'
-            ? PartsScreen(car: car)
-            : InsuranceScreen(car: car));
+      context,
+      item['kind'] == 'part'
+          ? PartsScreen(car: car)
+          : InsuranceScreen(car: car),
+    );
     await load();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('알림')),
-        body: items == null
-            ? const Center(child: CircularProgressIndicator())
-            : items!.isEmpty
-                ? const Center(child: Text('지금 챙길 것이 없어요.'))
-                : ListView(padding: const EdgeInsets.all(14), children: [
-                    for (final i in items!)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Panel(
-                          onTap: () => open(i),
-                          padding: const EdgeInsets.all(14),
-                          child: Row(children: [
-                            const Icon(Icons.notifications_active_outlined,
-                                color: amber),
-                            const SizedBox(width: 12),
-                            Expanded(
-                                child: Text(i['title']!,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800))),
-                            Text(i['sub']!),
-                          ]),
+    appBar: AppBar(title: const Text('알림')),
+    body: items == null
+        ? const Center(child: CircularProgressIndicator())
+        : items!.isEmpty
+        ? const Center(child: Text('지금 챙길 것이 없어요.'))
+        : ListView(
+            padding: const EdgeInsets.all(14),
+            children: [
+              for (final i in items!)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Panel(
+                    onTap: () => open(i),
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.notifications_active_outlined,
+                          color: amber,
                         ),
-                      ),
-                  ]),
-      );
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            i['title']!,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        Text(i['sub']!),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+  );
 }
