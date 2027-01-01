@@ -17,6 +17,7 @@ import 'home.dart';
 import 'main.dart';
 import 'photo.dart';
 import 'share.dart';
+import 'style.dart' show CommaFormatter, grouped;
 
 // ---------------------------------------------------------------- 차 관리
 class CarsScreen extends StatefulWidget {
@@ -493,10 +494,27 @@ class _InsuranceScreenState extends State<InsuranceScreen> {
     await load();
   }
 
+  /// 해마다 쌓인 자동차보험 가운데 어느 것이 지금 것인지 표시합니다.
+  String status(Map<String, dynamic> r) {
+    final now = DateTime.now();
+    final current = currentInsurance([
+      for (final x in rows)
+        if (x['kind'] == 'car') x
+    ], now);
+    final today = DateTime(now.year, now.month, now.day);
+    final end = DateTime.tryParse('${r['endDate']}');
+    if (end == null) return '';
+    if (end.isBefore(today)) return '지난 보험';
+    final start = DateTime.tryParse('${r['startDate']}');
+    if (start != null && start.isAfter(today)) return '다음 보험';
+    if (r['id'] == current?['id']) return '지금 유효';
+    return isRenewed(r, rows) ? '지난 보험' : '다음 보험';
+  }
+
   Widget card(Map<String, dynamic> r) {
     final driver = r['kind'] == 'driver';
-    final phone = '${r['claimPhone'] ?? ''}';
-    final road = '${r['roadPhone'] ?? ''}';
+    final state = driver ? '' : status(r);
+    final phone = insurerPhone(r);
     final memo = '${r['memo'] ?? ''}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -505,24 +523,50 @@ class _InsuranceScreenState extends State<InsuranceScreen> {
         padding: const EdgeInsets.all(14),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(
-              driver
-                  ? '${r['driver']} · ${r['company']}'
-                  : '${r['company']}',
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Row(children: [
+            Expanded(
+              child: Text(
+                  driver
+                      ? '${r['driver']} · ${r['company']}'
+                      : '${r['company']}',
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            if (state.isNotEmpty)
+              Text(state,
+                  style: TextStyle(
+                      color: state == '지금 유효' ? accent : muted,
+                      fontWeight: FontWeight.w800)),
+          ]),
           Text('${r['startDate'] ?? ''} ~ ${r['endDate'] ?? ''}'),
+          for (final e in {
+            '보험료': r['premium'] == null ? '' : '${grouped(r['premium'])}원',
+            '대물배상': '${r['property'] ?? ''}',
+            '자기부담금': '${r['deductible'] ?? ''}',
+          }.entries)
+            if (e.value.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                          width: 84,
+                          child: Text(e.key,
+                              style: const TextStyle(color: muted))),
+                      Expanded(
+                          child: Text(e.value,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700))),
+                    ]),
+              ),
           if (memo.isNotEmpty)
             Text(driver ? '주요 보장: $memo' : memo,
                 style: const TextStyle(color: muted)),
           if (phone.isNotEmpty)
             TextButton(
                 onPressed: () => dial(context, phone),
-                child: Text('${driver ? '전화' : '사고접수 전화'} $phone')),
-          if (road.isNotEmpty)
-            TextButton(
-                onPressed: () => dial(context, road),
-                child: Text('긴급출동 전화 $road')),
+                child: Text('보험사 전화 $phone')),
           const Text('눌러서 수정 ›',
               textAlign: TextAlign.end,
               style: TextStyle(color: accent, fontSize: 12)),
@@ -571,10 +615,18 @@ class _InsuranceFormState extends State<InsuranceForm> {
       TextEditingController(text: widget.row?['driver'] ?? '');
   late final company =
       TextEditingController(text: widget.row?['company'] ?? '');
-  late final claim =
-      TextEditingController(text: widget.row?['claimPhone'] ?? '');
-  late final road =
-      TextEditingController(text: widget.row?['roadPhone'] ?? '');
+  late final phone = TextEditingController(
+      text: widget.row == null ? '' : insurerPhone(widget.row!));
+
+  late final premium =
+      TextEditingController(text: grouped(widget.row?['premium']));
+  late final property =
+      TextEditingController(text: widget.row?['property'] ?? '');
+  late final deductible =
+      TextEditingController(text: widget.row?['deductible'] ?? '');
+
+  /// 예전에 따로 적어 둔 긴급출동 번호. 지우지 않고 보여 줍니다.
+  late final oldRoad = '${widget.row?['roadPhone'] ?? ''}'.trim();
   late final memo = TextEditingController(text: widget.row?['memo'] ?? '');
   late DateTime? start = DateTime.tryParse('${widget.row?['startDate']}');
   late DateTime? end = DateTime.tryParse('${widget.row?['endDate']}');
@@ -584,17 +636,41 @@ class _InsuranceFormState extends State<InsuranceForm> {
         context,
         '${isDriver ? '운전자보험' : '자동차보험'} 증권을 읽으세요. '
         '{"company":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD",'
-        '"claimPhone":"","roadPhone":""} 형식. '
-        'claimPhone은 사고접수 전화, roadPhone은 긴급출동 전화.');
+        '"phone":""${isDriver ? '' : ',"premium":0,"property":"","deductible":""'}} 형식. '
+        'company는 보험을 판 손해보험사 이름입니다. 글자가 없으면 로고, 직인, 홈페이지 주소, '
+        '고객센터 번호로 판단하세요. 예: 하나손해보험, 악사다이렉트, 삼성화재, DB손해보험, 현대해상, KB손해보험. '
+        'start와 end는 보험기간(책임기간)의 시작일과 끝나는 날. phone은 보험사 대표(고객센터·사고접수) 전화.'
+        '${isDriver ? '' : ' premium은 총 보험료(원), property는 대물배상 가입금액(예: 10억 원), '
+            'deductible은 자기차량손해 자기부담금 조건(예: 20%, 최소 20만~최대 50만 원).'}',
+        need: ['company', 'start', 'end']);
     if (r == null || !mounted) return;
     setState(() {
-      if (r['company'] != null) company.text = '${r['company']}';
-      if (r['claimPhone'] != null) claim.text = '${r['claimPhone']}';
-      if (r['roadPhone'] != null) road.text = '${r['roadPhone']}';
-      start = DateTime.tryParse('${r['start']}') ?? start;
-      end = DateTime.tryParse('${r['end']}') ?? end;
+      if ('${r['company'] ?? ''}'.isNotEmpty) company.text = '${r['company']}';
+      if ('${r['phone'] ?? ''}'.isNotEmpty) phone.text = '${r['phone']}';
+      final won = grouped('${r['premium'] ?? ''}'.replaceAll('원', ''));
+      if (won.isNotEmpty && won != '0') {
+        premium.text = won;
+      }
+      if ('${r['property'] ?? ''}'.isNotEmpty) {
+        property.text = wonText('${r['property']}');
+      }
+      if ('${r['deductible'] ?? ''}'.isNotEmpty) {
+        deductible.text = '${r['deductible']}';
+      }
+      start = realDate(r['start']) ?? start;
+      end = realDate(r['end']) ?? end;
     });
-    toast(context, '특히 전화번호가 맞는지 확인해 주세요.');
+    final missing = [
+      if ('${r['company'] ?? ''}'.isEmpty) '보험사',
+      if (realDate(r['start']) == null) '시작일',
+      if (realDate(r['end']) == null) '만료일',
+      if ('${r['phone'] ?? ''}'.isEmpty) '전화번호',
+    ];
+    toast(
+        context,
+        missing.isEmpty
+            ? '특히 전화번호가 맞는지 확인해 주세요.'
+            : '사진에서 못 찾은 칸: ${missing.join(', ')}. 직접 넣어 주세요.');
   }
 
   Future<void> save() async {
@@ -611,8 +687,15 @@ class _InsuranceFormState extends State<InsuranceForm> {
           'company': company.text.trim(),
           'startDate': start == null ? null : ymd.format(start!),
           'endDate': end == null ? null : ymd.format(end!),
-          'claimPhone': claim.text.trim(),
-          'roadPhone': road.text.trim(),
+          'claimPhone': phone.text.trim(),
+          // 번호를 비우면 예전 번호가 다시 나오지 않게 함께 비웁니다.
+          'roadPhone': phone.text.trim().isEmpty ? '' : oldRoad,
+          'premium': number(premium)?.round(),
+          // '10'만 적으면 10억 원으로 봅니다.
+          'property': RegExp(r'^\d{1,2}$').hasMatch(property.text.trim())
+              ? '${property.text.trim()}억 원'
+              : property.text.trim(),
+          'deductible': deductible.text.trim(),
           'memo': memo.text.trim(),
         },
         widget.row?['id']);
@@ -642,14 +725,30 @@ class _InsuranceFormState extends State<InsuranceForm> {
             dateTile(context, '시작일', start, (d) => setState(() => start = d)),
             dateTile(context, '만료일', end, (d) => setState(() => end = d))),
         TextField(
-            controller: claim,
+            controller: phone,
             keyboardType: TextInputType.phone,
-            decoration: field(isDriver ? '전화번호' : '사고접수 전화')),
-        if (!isDriver)
+            decoration: field('보험사 전화번호')),
+        if (oldRoad.isNotEmpty)
+          ListenableBuilder(
+              listenable: phone,
+              builder: (_, __) => phone.text.trim() == oldRoad
+                  ? const SizedBox()
+                  : TextButton(
+                      onPressed: () => phone.text = oldRoad,
+                      child: Text('전에 적은 긴급출동 번호 $oldRoad 쓰기'))),
+        if (!isDriver) ...[
           TextField(
-              controller: road,
-              keyboardType: TextInputType.phone,
-              decoration: field('긴급출동 전화')),
+              controller: premium,
+              keyboardType: TextInputType.number,
+              inputFormatters: [CommaFormatter()],
+              decoration: field('보험료 (원, 선택)')),
+          TextField(
+              controller: property,
+              decoration: field('대물배상 (선택, 예: 10억 원)')),
+          TextField(
+              controller: deductible,
+              decoration: field('자기부담금 (선택, 예: 20%, 20만~50만 원)')),
+        ],
         TextField(
             controller: memo,
             maxLines: 2,
@@ -667,14 +766,14 @@ class SettingsScreen extends StatelessWidget {
   static const usage = '1. 설정 > 차량 추가·관리: 별명, 차 모양·색, 브랜드·모델, 연료 종류를 정합니다.\n\n'
       '2. 첫 화면 위쪽에서 차를 고릅니다.\n\n'
       '3. 정비 기록: 영수증을 찍거나 직접 입력합니다. 위쪽의 지난 내역에서 예전 기록과 통계를 봅니다.\n\n'
-      '4. 주유 기록: 영수증이나 주유기 화면을 찍고 주행거리는 직접 넣습니다. 지난 내역도 같은 화면에서 봅니다.\n\n'
+      '4. 주유 기록: 영수증을 찍거나 직접 입력합니다. 주행거리는 비워 두고 나중에 수정에서 넣어도 됩니다. 지난 내역도 같은 화면에서 봅니다.\n\n'
       '5. 소모품 관리: 항목을 눌러 주기와 마지막 교체일을 바꿉니다.\n\n'
       '6. 보험·정비소: 한 번 등록하면 첫 화면에서 바로 전화합니다.\n\n'
       '7. 백업: 폰을 바꾸거나 앱을 지우기 전에 파일로 저장해 두세요.\n\n'
-      '8. AI: 설정의 AI 연결에서 키를 등록하면 촬영 인식을 쓸 수 있습니다.';
+      '8. AI: 설정의 AI 연결에서 제미나이나 그로크 키를 하나만 등록해도 촬영 인식을 쓸 수 있습니다.';
   static const faq = '계기판 숫자가 틀려요\n→ 빛 반사를 피해 가까이 찍고, 저장 전에 고쳐 주세요.\n\n'
       '알림이 안 와요\n→ 휴대폰 설정에서 이 앱의 알림을 허용하고, 배터리 절전 대상에서 빼 주세요.\n\n'
-      '연비가 "-"로 나와요\n→ 가득 주유 기록이 두 번 이상 있어야 합니다.\n\n'
+      '연비가 "-"로 나와요\n→ 주행거리를 적은 가득 주유 기록이 두 번 이상 있어야 합니다.\n\n'
       'AI 인식이 안 돼요\n→ 인터넷과 키를 확인하고 글자가 잘 보이게 다시 찍어 주세요.';
 
   Future<void> backup(BuildContext context) async {

@@ -7,7 +7,7 @@ import 'data.dart';
 import 'db_stub.dart' if (dart.library.js_interop) 'db_web.dart';
 import 'home.dart';
 
-const appVersion = '1.5.0';
+const appVersion = '1.5.1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

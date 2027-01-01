@@ -26,12 +26,13 @@ class Db {
   static Database? _db;
   static Future<Database> get db async => _db ??= await openDatabase(
         p.join(await getDatabasesPath(), 'car_app_v11.db'),
-        version: 5,
+        version: 6,
         onUpgrade: (d, from, to) async {
           if (from < 2) await _v2(d);
           if (from < 3) await _v3(d);
           if (from < 4) await _v4(d);
           if (from < 5) await _v5(d);
+          if (from < 6) await _v6(d);
         },
         onCreate: (d, v) async {
           await d.execute(
@@ -47,6 +48,7 @@ class Db {
           await _v3(d);
           await _v4(d);
           await _v5(d);
+          await _v6(d);
         },
       );
 
@@ -82,6 +84,13 @@ class Db {
         'CREATE TABLE shops(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, memo TEXT, main INTEGER)');
     await d.execute(
         'CREATE TABLE insurance(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, carId INTEGER, driver TEXT, company TEXT, startDate TEXT, endDate TEXT, claimPhone TEXT, roadPhone TEXT, memo TEXT)');
+  }
+
+  /// 보험료, 대물배상, 자기부담금
+  static Future<void> _v6(Database d) async {
+    for (final c in ['premium INTEGER', 'property TEXT', 'deductible TEXT']) {
+      await d.execute('ALTER TABLE insurance ADD COLUMN $c');
+    }
   }
 
   static Future<void> _v5(Database d) async {
@@ -127,7 +136,8 @@ class Odometer {
           MapEntry(DateTime.parse(r['workDate']),
               (r['mileage'] as num).toDouble()),
       for (final r in f)
-        MapEntry(
+        if (r['mileage'] != null)
+          MapEntry(
             DateTime.parse(r['fuelDate']), (r['mileage'] as num).toDouble()),
     ];
     double? km;
@@ -162,6 +172,66 @@ class Odometer {
     final diff = points.last.value - points.first.value;
     return days >= 7 && diff > 0 ? diff / days : 0;
   }
+}
+
+/// 사진에서 읽은 날짜. 13월처럼 없는 날짜는 다음 해로 넘기지 않고 버립니다.
+DateTime? realDate(Object? v) {
+  // 2027.1.25나 2027년 1월 25일처럼 답해도 읽습니다.
+  final m = RegExp(r'(\d{4})\D+(\d{1,2})\D+(\d{1,2})').firstMatch('$v');
+  if (m == null) return null;
+  final month = int.parse(m[2]!), day = int.parse(m[3]!);
+  final d = DateTime(int.parse(m[1]!), month, day);
+  return d.month == month && d.day == day ? d : null;
+}
+
+/// 사진에서 읽은 가입금액. 1000000000은 '10억 원'으로 적습니다.
+String wonText(String v) {
+  final n = int.tryParse(v.replaceAll(RegExp(r'[,\s원]'), ''));
+  return n != null && n >= 100000000 && n % 100000000 == 0
+      ? '${n ~/ 100000000}억 원'
+      : v;
+}
+
+/// 오늘 유효한 보험. 갱신하는 날 두 보험이 겹치면 새로 시작한 쪽입니다.
+/// 유효한 것이 없으면 곧 시작할 보험, 그것도 없으면 마지막 보험.
+Map<String, dynamic>? currentInsurance(
+    List<Map<String, dynamic>> rows, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  DateTime? end(Map<String, dynamic> r) => DateTime.tryParse('${r['endDate']}');
+  // 시작일이 비어 있으면 만기 1년 전으로 봅니다.
+  DateTime start(Map<String, dynamic> r) {
+    final e = end(r)!;
+    return DateTime.tryParse('${r['startDate']}') ??
+        DateTime(e.year - 1, e.month, e.day);
+  }
+
+  final dated = [
+    for (final r in rows)
+      if (end(r) != null) r
+  ]..sort((a, b) => start(a).compareTo(start(b)));
+  if (dated.isEmpty) return rows.isEmpty ? null : rows.first;
+  final open = dated.where((r) => !end(r)!.isBefore(today));
+  final active = open.where((r) => !start(r).isAfter(today));
+  if (active.isNotEmpty) return active.last;
+  if (open.isNotEmpty) return open.first;
+  return dated.reduce((a, b) => end(b)!.isAfter(end(a)!) ? b : a);
+}
+
+/// 보험사 전화번호. 예전에 나눠 적은 기록은 사고접수, 없으면 긴급출동 번호를 씁니다.
+String insurerPhone(Map<String, dynamic> r) {
+  final claim = '${r['claimPhone'] ?? ''}'.trim();
+  return claim.isNotEmpty ? claim : '${r['roadPhone'] ?? ''}'.trim();
+}
+
+/// 같은 차에 더 늦게 끝나는 보험이 있으면 이미 갱신한 것입니다.
+bool isRenewed(Map<String, dynamic> r, List<Map<String, dynamic>> all) {
+  final end = DateTime.tryParse('${r['endDate']}');
+  return end != null &&
+      r['kind'] == 'car' &&
+      all.any((x) =>
+          x['kind'] == 'car' &&
+          x['carId'] == r['carId'] &&
+          (DateTime.tryParse('${x['endDate']}')?.isAfter(end) ?? false));
 }
 
 bool isEngineOil(String type) => type.replaceAll(' ', '').contains('엔진오일');
@@ -329,9 +399,10 @@ Future<void> scheduleAlerts() async {
             at);
       }
     }
-    for (final r in await Db.list('insurance')) {
+    final policies = await Db.list('insurance');
+    for (final r in policies) {
       final end = DateTime.tryParse('${r['endDate']}');
-      if (end == null) continue;
+      if (end == null || isRenewed(r, policies)) continue;
       for (final before in [30, 7]) {
         final at = DateTime(end.year, end.month, end.day - before, 10);
         if (at.isBefore(now)) continue;

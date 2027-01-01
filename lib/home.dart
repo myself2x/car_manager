@@ -74,9 +74,10 @@ Future<List<Map<String, String>>> upcomingAlerts() async {
       }
     }
   }
-  for (final r in await Db.list('insurance')) {
+  final policies = await Db.list('insurance');
+  for (final r in policies) {
     final end = DateTime.tryParse('${r['endDate']}');
-    if (end != null && end.isBefore(limit)) {
+    if (end != null && end.isBefore(limit) && !isRenewed(r, policies)) {
       result.add({
         'kind': 'insurance',
         'carId': '${r['carId'] ?? ''}',
@@ -94,7 +95,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver {
   List<Map<String, dynamic>> cars = [];
   List<Map<String, dynamic>> shops = [];
   Map<String, dynamic>? insurance;
@@ -108,11 +110,24 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
     if (!kIsWeb) {
       share.setMethodCallHandler((_) => takeShared());
       takeShared();
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 켜 둔 채 날이 바뀌어도 그날 유효한 보험이 보이게 다시 읽습니다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) load();
   }
 
   static const share = MethodChannel('car_app/share');
@@ -165,7 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       cars = list;
       shops = s;
-      insurance = ins.isEmpty ? null : ins.first;
+      insurance = currentInsurance(ins.toList(), DateTime.now());
       lastWork = work.isEmpty ? null : work.first;
       lastFuel = fuel.isEmpty ? null : fuel.first;
       lastPart = done.isEmpty ? null : done.first;
@@ -187,53 +202,12 @@ class _HomeScreenState extends State<HomeScreen> {
       open(InsuranceForm(car: car, kind: 'car'));
       return;
     }
-    final numbers = {
-      '사고접수': '${ins['claimPhone'] ?? ''}',
-      '긴급출동': '${ins['roadPhone'] ?? ''}',
-    }..removeWhere((_, v) => v.isEmpty);
-    if (numbers.isEmpty) {
+    final phone = insurerPhone(ins);
+    if (phone.isEmpty) {
       open(InsuranceForm(car: car, kind: 'car', row: ins));
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${ins['company']}에 전화',
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              for (final e in numbers.entries)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 52),
-                    ),
-                    onPressed: () {
-                      Navigator.pop(c);
-                      dial(context, e.value);
-                    },
-                    child: Text('${e.key} ${e.value}'),
-                  ),
-                ),
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('취소'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    dial(context, phone);
   }
 
   // ------------------------------------------------------------ 조각

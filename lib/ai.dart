@@ -1,6 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,22 +7,19 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'common.dart';
+import 'vision.dart';
 
 const _store = FlutterSecureStorage();
-const _base = 'https://generativelanguage.googleapis.com/v1beta/models';
-// 앞에서부터 시도하고, 바쁘거나 없으면 다음 모델로 넘어갑니다.
-const _models = [
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite'
-];
 
-Future<String?> readKey() async {
-  try {
-    return await _store.read(key: 'gemini');
-  } catch (_) {
-    return null;
+Future<Map<Ai, String>> readKeys() async {
+  final keys = <Ai, String>{};
+  for (final ai in Ai.values) {
+    try {
+      final k = await _store.read(key: ai.name);
+      if (k != null) keys[ai] = k;
+    } catch (_) {}
   }
+  return keys;
 }
 
 Future<XFile?> takePhoto(BuildContext context) async {
@@ -66,15 +60,16 @@ Future<String> readOdometer(String path) async {
   return best;
 }
 
-/// 사진을 골라 Gemini에 보내고 JSON 결과를 돌려줍니다. 실패하면 null.
-Future<Map<String, dynamic>?> askPhoto(
-    BuildContext context, String prompt) async {
-  var key = await readKey();
+/// 사진을 골라 AI에 보내고 JSON 결과를 돌려줍니다. 실패하면 null.
+/// [need]는 꼭 읽어야 하는 항목. 비어 있으면 다른 AI에도 물어봅니다.
+Future<Map<String, dynamic>?> askPhoto(BuildContext context, String prompt,
+    {List<String> need = const []}) async {
+  var keys = await readKeys();
   if (!context.mounted) return null;
-  if (key == null) {
+  if (keys.isEmpty) {
     await push(context, const KeyScreen());
-    key = await readKey();
-    if (key == null || !context.mounted) return null;
+    keys = await readKeys();
+    if (keys.isEmpty || !context.mounted) return null;
   }
   final file = await takePhoto(context);
   if (file == null || !context.mounted) return null;
@@ -84,74 +79,33 @@ Future<Map<String, dynamic>?> askPhoto(
         context: context,
         barrierDismissible: false,
         builder: (_) => const Center(child: CircularProgressIndicator()));
-    Map<String, dynamic>? result;
-    var error = '사진을 읽지 못했습니다. 직접 입력해 주세요.';
-    var busy = false;
+    VisionResult r;
+    final client = http.Client();
     try {
-      final bytes = await file.readAsBytes();
-      final body = jsonEncode({
-        'contents': [
-          {
-            'parts': [
-              {'text': '$prompt 사진에 없거나 확실하지 않은 값은 null. JSON만 답하세요.'},
-              {
-                'inline_data': {
-                  'mime_type': bytes[0] == 0x89 ? 'image/png' : 'image/jpeg',
-                  'data': base64Encode(bytes)
-                }
-              }
-            ]
-          }
-        ],
-        'generationConfig': {'responseMimeType': 'application/json'}
-      });
-      for (final model in _models) {
-        http.Response r;
-        try {
-          r = await http
-              .post(Uri.parse('$_base/$model:generateContent'),
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': key
-                  },
-                  body: body)
-              .timeout(const Duration(seconds: 30));
-        } on TimeoutException {
-          busy = true;
-          continue;
-        }
-        if (r.statusCode == 404) continue;
-        if (r.statusCode == 429 || r.statusCode >= 500) {
-          busy = true;
-          continue;
-        }
-        busy = false;
-        if (r.statusCode != 200) {
-          error = 'AI 연결 오류 (${r.statusCode}). 설정에서 키를 확인해 주세요.';
-        } else {
-          final data = jsonDecode(utf8.decode(r.bodyBytes));
-          final text = data['candidates'][0]['content']['parts'][0]['text'];
-          result = jsonDecode(text) as Map<String, dynamic>;
-        }
-        break;
-      }
+      r = await readPhoto(
+          bytes: await file.readAsBytes(),
+          prompt: prompt,
+          keys: keys,
+          client: client,
+          need: need);
     } catch (_) {
-      busy = false;
-      error = '인터넷 연결이나 사진을 확인해 주세요.';
+      r = VisionResult(null, error: '사진을 열지 못했습니다. 다시 골라 주세요.');
+    } finally {
+      client.close();
     }
     if (!context.mounted) return null;
     Navigator.of(context, rootNavigator: true).pop();
-    if (result != null) return result;
-    if (!busy) {
-      toast(context, error);
+    if (r.data != null) return r.data;
+    if (!r.busy) {
+      toast(context, r.error);
       return null;
     }
     final again = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('AI가 지금 바빠요'),
-        content: const Text(
-            '다른 모델로도 시도했지만 읽지 못했어요. 찍은 사진은 그대로 있으니 다시 찍지 않아도 돼요. 무료 사용 한도를 넘은 경우라면 잠시 뒤에 해 주세요.'),
+        content: Text(
+            '${r.error}\n\n찍은 사진은 그대로 있으니 다시 찍지 않아도 돼요. 무료 사용 한도를 넘은 경우라면 잠시 뒤에 해 주세요.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(d, false),
@@ -174,18 +128,18 @@ class KeyScreen extends StatefulWidget {
 }
 
 class _KeyScreenState extends State<KeyScreen> {
-  String? key;
-  bool busy = false;
+  Map<Ai, String> keys = {};
+  Ai? busy;
 
   @override
   void initState() {
     super.initState();
-    readKey().then((k) {
-      if (mounted) setState(() => key = k);
+    readKeys().then((k) {
+      if (mounted) setState(() => keys = k);
     });
   }
 
-  Future<void> paste() async {
+  Future<void> paste(Ai ai) async {
     final text =
         (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
     if (!mounted) return;
@@ -193,64 +147,109 @@ class _KeyScreenState extends State<KeyScreen> {
       toast(context, '먼저 API 키를 복사해 주세요.');
       return;
     }
-    setState(() => busy = true);
-    var message = '인터넷 연결을 확인해 주세요.';
+    // 다른 회사에 키를 보내지 않도록 먼저 구분합니다. 그로크 키는 gsk_로 시작합니다.
+    final right = text.startsWith('gsk_') ? Ai.groq : Ai.gemini;
+    if (right != ai) {
+      toast(context,
+          ai == Ai.groq ? '그로크 키는 gsk_로 시작합니다. 다시 복사해 주세요.' : '그로크 키입니다. 아래 그로크 칸에 붙여넣어 주세요.');
+      return;
+    }
+    setState(() => busy = ai);
+    var message = '${ai.label}에 연결하지 못했습니다. 인터넷을 확인해 주세요.';
+    final client = http.Client();
     try {
-      final r = await http.get(Uri.parse(_base), headers: {
-        'x-goog-api-key': text
-      }).timeout(const Duration(seconds: 20));
-      if (r.statusCode == 200) {
-        await _store.write(key: 'gemini', value: text);
-        key = text;
-        message = '연결되었습니다.';
+      final code = await checkKey(ai, text, client);
+      if (code == 200) {
+        await _store.write(key: ai.name, value: text);
+        keys = {...keys, ai: text};
+        message = '${ai.label}를 연결했습니다.';
       } else {
-        message = '키가 거부되었습니다 (${r.statusCode}). 다시 복사해 주세요.';
+        message = '키가 거부되었습니다 ($code). 다시 복사해 주세요.';
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      client.close();
+    }
     if (!mounted) return;
-    setState(() => busy = false);
+    setState(() => busy = null);
     toast(context, message);
   }
 
-  Widget step(int n, IconData icon, String text) => ListTile(
-        leading: CircleAvatar(child: Text('$n')),
-        title: Text(text),
-        trailing: Icon(icon, color: accent),
-      );
+  Future<void> remove(Ai ai) async {
+    if (!await confirm(context, '${ai.label} 키를 지울까요?')) return;
+    await _store.delete(key: ai.name);
+    if (mounted) setState(() => keys = {...keys}..remove(ai));
+  }
+
+  Widget card(Ai ai, String how, String privacy) {
+    final key = keys[ai];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
+        padding: const EdgeInsets.all(16),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+                child: Text('${ai.label} (${ai.company})',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w800))),
+            Text(
+                key == null
+                    ? '연결 안 됨'
+                    : '연결됨 ••••${key.substring(key.length - 4)}',
+                style: TextStyle(
+                    color: key == null ? muted : accent,
+                    fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 8),
+          Text(how, style: const TextStyle(height: 1.5)),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+                child: OutlinedButton(
+                    onPressed: () => launchUrl(Uri.parse(ai.keyPage),
+                        mode: LaunchMode.externalApplication),
+                    child: const Text('키 발급받기'))),
+            const SizedBox(width: 8),
+            Expanded(
+                child: FilledButton(
+                    onPressed: busy != null ? null : () => paste(ai),
+                    child: Text(busy == ai ? '확인 중' : '붙여넣기'))),
+          ]),
+          if (key != null)
+            TextButton(
+                onPressed: () => remove(ai), child: const Text('키 지우기')),
+          const SizedBox(height: 6),
+          Text(privacy, style: const TextStyle(color: muted, fontSize: 13)),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('AI 연결')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(key == null
-              ? '아직 연결되지 않았습니다.'
-              : '연결됨 (••••${key!.substring(key!.length - 4)})'),
-          step(1, Icons.open_in_new, '아래 "키 발급받기"를 눌러 구글 계정으로 로그인합니다. (만 18세 이상)'),
-          step(2, Icons.add_circle, '약관에 동의하고 "Create API key"를 누릅니다. 프로젝트를 물으면 기본 프로젝트를 고릅니다.'),
-          step(3, Icons.copy, '만들어진 키를 복사합니다.'),
-          step(4, Icons.paste, '앱으로 돌아와 "붙여넣기"를 누릅니다.'),
-          const SizedBox(height: 8),
-          OutlinedButton(
-              onPressed: () => launchUrl(
-                  Uri.parse('https://aistudio.google.com/apikey'),
-                  mode: LaunchMode.externalApplication),
-              child: const Text('키 발급받기')),
-          FilledButton(
-              onPressed: busy ? null : paste,
-              child: Text(busy ? '확인 중' : '붙여넣기')),
-          if (key != null)
-            TextButton(
-                onPressed: () async {
-                  await _store.delete(key: 'gemini');
-                  if (mounted) setState(() => key = null);
-                },
-                child: const Text('키 지우기')),
-          const Padding(
-            padding: EdgeInsets.only(top: 16),
-            child: Text(
-                '키는 비밀번호처럼 남에게 보내지 마세요.\n무료 등급에서는 보낸 사진이 구글의 제품 개선에 쓰이고 사람이 검토할 수 있습니다. 이름, 전화번호, 카드번호는 가리고 찍어 주세요.',
-                style: TextStyle(color: muted)),
-          ),
+          const Text(
+              '둘 중 하나만 연결해도 됩니다. 둘 다 연결하면 제미나이가 먼저 읽고, 느리거나 못 읽으면 그로크가 이어서 읽습니다.',
+              style: TextStyle(height: 1.5)),
+          const SizedBox(height: 12),
+          card(
+              Ai.gemini,
+              '1. 키 발급받기를 눌러 구글 계정으로 로그인합니다. (만 18세 이상)\n'
+                  '2. 약관에 동의하고 Create API key를 누릅니다.\n'
+                  '3. 키를 복사하고 돌아와 붙여넣기를 누릅니다.',
+              '무료 등급에서는 보낸 사진이 구글의 제품 개선에 쓰이고 사람이 검토할 수 있습니다.'),
+          card(
+              Ai.groq,
+              '1. 키 발급받기를 눌러 로그인합니다.\n'
+                  '2. Create API Key를 누르고 이름은 아무거나 적습니다.\n'
+                  '3. 키를 복사하고 돌아와 붙여넣기를 누릅니다.',
+              '보낸 사진은 기본적으로 보관하지 않지만, 오류나 악용을 확인하려고 최대 30일 남을 수 있습니다.'),
+          const Text(
+              '키는 비밀번호처럼 남에게 보내지 마세요. 사진을 찍을 때 내 이름, 주민등록번호, 카드번호는 가려 주세요.',
+              style: TextStyle(color: muted)),
         ]),
       );
 }
@@ -300,7 +299,8 @@ class WarningScreen extends StatelessWidget {
         context,
         '자동차 계기판에 켜진 경고등 중 가장 위험한 하나를 고르세요. '
         '{"id": "${lights.keys.join('|')}|unknown"} 형식. '
-        '목록: ${lights.entries.map((e) => '${e.key}=${e.value[0]}').join(', ')}.');
+        '목록: ${lights.entries.map((e) => '${e.key}=${e.value[0]}').join(', ')}.',
+        need: ['id']);
     if (r != null && context.mounted) show(context, '${r['id']}');
   }
 

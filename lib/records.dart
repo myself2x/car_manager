@@ -178,13 +178,14 @@ class _MaintenanceFormState extends State<MaintenanceForm> {
       '자동차 정비 영수증을 읽으세요. {"date":"YYYY-MM-DD","shop":"","mileage":0,'
       '"items":[{"name":"","cost":0}],"oilName":"","oilGrade":""} 형식. '
       'oilName은 엔진오일 제품명, oilGrade는 점도(예: 5W-30). cost는 부가세 포함 원 단위.',
+      need: ['items'],
     );
     if (r == null || !mounted) return;
     final items = [
       for (final i in (r['items'] as List? ?? []))
         if (i is Map && i['name'] != null) i,
     ];
-    final date = DateTime.tryParse('${r['date']}');
+    final date = realDate(r['date']);
     setState(() {
       if (date != null) work = date;
       if (r['shop'] != null) shop.text = '${r['shop']}';
@@ -403,14 +404,15 @@ class _FuelFormState extends State<FuelForm> {
     final ev = isEv(widget.car);
     final r = await askPhoto(
       context,
-      '${ev ? '전기차 충전 영수증 또는 충전기 화면' : '주유 영수증 또는 주유기 화면'}을 읽으세요. '
+      '${ev ? '전기차 충전 영수증 또는 충전기 화면' : '주유 영수증'}을 읽으세요. '
       '{"fuelType":"${fuels.join('|')}","price":0,"amount":0.0,"total":0,'
       '"station":"","date":"YYYY-MM-DD"} 형식. '
       'price는 단가(원), amount는 ${ev ? 'kWh' : '리터'}, '
       'station은 ${ev ? '충전소' : '주유소'} 상호.',
+      need: ['amount'],
     );
     if (r == null || !mounted) return;
-    final d = DateTime.tryParse('${r['date']}');
+    final d = realDate(r['date']);
     setState(() {
       if (fuels.contains(r['fuelType'])) fuel = r['fuelType'];
       if (r['price'] != null) price.text = grouped(r['price']);
@@ -419,13 +421,13 @@ class _FuelFormState extends State<FuelForm> {
       if (r['station'] != null) station.text = '${r['station']}';
       if (d != null && d.year >= 2000 && d.year <= 2100) date = d;
     });
-    toast(context, '값이 맞는지 확인하고 주행거리를 넣어 주세요.');
+    toast(context, '값이 맞는지 확인해 주세요. 주행거리는 나중에 넣어도 됩니다.');
   }
 
   Future<void> save() async {
     final km = number(mileage), liters = number(amount);
-    if (km == null || km <= 0 || liters == null || liters <= 0) {
-      toast(context, '주행거리와 주유(충전)량을 입력해 주세요.');
+    if (liters == null || liters <= 0) {
+      toast(context, '${logName(Log.fuel, widget.car)}량을 입력해 주세요.');
       return;
     }
     final won = number(price), sum = number(total);
@@ -436,7 +438,7 @@ class _FuelFormState extends State<FuelForm> {
       return;
     }
     if (!mounted) return;
-    if (widget.row == null) {
+    if (widget.row == null && km != null) {
       final last = await Db.list(
         'fuel',
         carId: widget.car['id'],
@@ -444,14 +446,15 @@ class _FuelFormState extends State<FuelForm> {
       );
       if (!mounted) return;
       if (last.isNotEmpty &&
-          km <= (last.first['mileage'] as num) &&
+          km <= ((last.first['mileage'] as num?) ?? 0) &&
           !await confirm(context, '이전 주유 기록보다 주행거리가 작거나 같습니다. 저장할까요?')) {
         return;
       }
     }
     await Db.save('fuel', {
       'carId': widget.car['id'],
-      'mileage': km,
+      // 비워 두면 나중에 기록 수정에서 넣습니다.
+      'mileage': km == 0 ? null : km,
       'fuelAmount': liters,
       'fuelDate': ymd.format(date),
       'fullTank': full ? 1 : 0,
@@ -486,7 +489,7 @@ class _FuelFormState extends State<FuelForm> {
       if (widget.row == null)
         BlueCard(
           icon: Icons.photo_camera_outlined,
-          label: ev ? '영수증 · 충전기 화면' : '영수증 · 주유기 화면',
+          label: ev ? '영수증 · 충전기 화면' : '주유 영수증',
           title: '사진으로 자동 입력',
           onTap: scan,
           trailing: Pill('촬영', scan, white: true),
@@ -494,7 +497,7 @@ class _FuelFormState extends State<FuelForm> {
       heroCard(
         greenTone,
         ev ? Icons.ev_station : Icons.local_gas_station,
-        '누적 주행거리',
+        '누적 주행거리 (선택)',
         ListenableBuilder(
           listenable: mileage,
           builder: (_, __) => Row(
@@ -586,14 +589,36 @@ class _FuelFormState extends State<FuelForm> {
   }
 }
 
+/// 주행거리 순서. 주행거리가 빈 기록은 날짜로 자리를 찾아 넣습니다.
+List<Map<String, dynamic>> byDistance(List<Map<String, dynamic>> rows) {
+  int byDate(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final d = '${a['fuelDate']}'.compareTo('${b['fuelDate']}');
+    return d != 0 ? d : (a['id'] as int).compareTo(b['id'] as int);
+  }
+
+  final sorted = [
+    for (final r in rows)
+      if (r['mileage'] != null) r,
+  ]..sort((a, b) => (a['mileage'] as num).compareTo(b['mileage'] as num));
+  final blank = [
+    for (final r in rows)
+      if (r['mileage'] == null) r,
+  ]..sort(byDate);
+  for (final r in blank) {
+    sorted.insert(sorted.lastIndexWhere((x) => byDate(x, r) < 0) + 1, r);
+  }
+  return sorted;
+}
+
 /// 전기차 평균 전비: 총 주행거리 / 첫 기록 이후 총 충전량
 String evAverage(List<Map<String, dynamic>> rows) {
-  if (rows.length < 2) return '충전 기록이 두 번 이상이면 평균 전비를 보여 드립니다.';
-  final sorted = [...rows]
-    ..sort((a, b) => (a['mileage'] as num).compareTo(b['mileage'] as num));
-  final km = (sorted.last['mileage'] as num) - (sorted.first['mileage'] as num);
+  final sorted = byDistance(rows);
+  final first = sorted.indexWhere((r) => r['mileage'] != null);
+  final last = sorted.lastIndexWhere((r) => r['mileage'] != null);
+  if (first == last) return '주행거리를 적은 충전 기록이 두 번 이상이면 평균 전비를 보여 드립니다.';
+  final km = (sorted[last]['mileage'] as num) - (sorted[first]['mileage'] as num);
   var kwh = 0.0;
-  for (final r in sorted.skip(1)) {
+  for (final r in sorted.sublist(first + 1, last + 1)) {
     kwh += (r['fuelAmount'] as num).toDouble();
   }
   return kwh > 0 ? '평균 전비 약 ${(km / kwh).toStringAsFixed(1)} km/kWh' : '-';
@@ -601,14 +626,14 @@ String evAverage(List<Map<String, dynamic>> rows) {
 
 /// 가득 주유와 가득 주유 사이의 연비 (기록 id → km/L)
 Map<int, double> efficiency(List<Map<String, dynamic>> rows) {
-  final sorted = [...rows]
-    ..sort((a, b) => (a['mileage'] as num).compareTo(b['mileage'] as num));
+  final sorted = byDistance(rows);
   final result = <int, double>{};
   double? start;
   var liters = 0.0;
   for (final r in sorted) {
     liters += (r['fuelAmount'] as num).toDouble();
-    if (r['fullTank'] != 1) continue;
+    // 주행거리가 비었으면 넣은 양만 다음 기록까지 이어서 셉니다.
+    if (r['fullTank'] != 1 || r['mileage'] == null) continue;
     final km = (r['mileage'] as num).toDouble();
     if (start != null && km > start) result[r['id']] = (km - start) / liters;
     start = km;
@@ -777,7 +802,7 @@ class _HistoryListState extends State<HistoryList> {
     final right = work
         ? (r['mileage'] == null ? '' : '${comma.format(r['mileage'])} km')
         : (eff[r['id']] == null
-              ? ''
+              ? (r['mileage'] == null ? '주행거리 없음' : '')
               : '${eff[r['id']]!.toStringAsFixed(1)} km/L');
     final won = cost(r);
     return InkWell(
@@ -865,7 +890,9 @@ class _HistoryListState extends State<HistoryList> {
     final note = work
         ? '정비 ${latest.length}회'
         : ev
-        ? (all.length < 2 ? '충전 ${latest.length}회' : evAverage(all))
+        ? (evAverage(all).startsWith('평균')
+              ? evAverage(all)
+              : '충전 ${latest.length}회')
         : effs.isEmpty
         ? '주유 ${latest.length}회'
         : '평균 연비 ${(effs.fold<double>(0, (a, b) => a + b) / effs.length).toStringAsFixed(1)} km/L';
@@ -1083,7 +1110,7 @@ class _StatsScreenState extends State<StatsScreen> {
               ev
                   ? evAverage(f)
                   : yearEff.isEmpty
-                  ? '평균 연비: 가득 주유 기록이 두 번 이상이면 계산합니다.'
+                  ? '평균 연비: 주행거리를 적은 가득 주유 기록이 두 번 이상이면 계산합니다.'
                   : '$year년 평균 연비 ${(yearEff.fold<double>(0, (a, b) => a + b) / yearEff.length).toStringAsFixed(1)} km/L',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
